@@ -518,27 +518,47 @@ function applySpreadsheetText(rawText) {
   showAlert(`Berhasil mengisi otomatis ${matchedCount} dari ${selectedFiles.length} video dari spreadsheet!`, 'ok');
 }
 
+function formatLocalDateTimeInput(dateObj) {
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${dateObj.getFullYear()}-${pad(dateObj.getMonth() + 1)}-${pad(dateObj.getDate())}T${pad(dateObj.getHours())}:${pad(dateObj.getMinutes())}`;
+}
+
+function formatCsvDateTime(dateObj) {
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${dateObj.getFullYear()}-${pad(dateObj.getMonth() + 1)}-${pad(dateObj.getDate())} ${pad(dateObj.getHours())}:${pad(dateObj.getMinutes())}`;
+}
+
+// Set default jadwal mulai = hari ini + 2 jam
+const defaultScheduleEl = document.getElementById('scheduleStart');
+if (defaultScheduleEl && !defaultScheduleEl.value) {
+  defaultScheduleEl.value = formatLocalDateTimeInput(new Date(Date.now() + 2 * 60 * 60 * 1000));
+}
+
 document.getElementById('btnDownloadCsv').addEventListener('click', () => {
+  const baseStartMs = Date.now() + 2 * 60 * 60 * 1000; // Hari ini + 2 jam
+  const fiveHoursMs = 5 * 60 * 60 * 1000; // Seling 5 jam/video
+
   const guideLines = [
     'sep=,',
     '"# =================================================================================="',
     '"# PANDUAN PENGISIAN TEMPLATE BATCH UPLOAD + ADVANCED (SOCIAL AUTO UPLOADER)"',
     '"# =================================================================================="',
     '"# Baris yang diawali tanda # adalah PANDUAN dan otomatis diabaikan saat Import."',
+    '"# CATATAN HASHTAG OTOMATIS: #short/#shorts tetap di YouTube, otomatis diganti #reels #reel di FB & IG, dan dihapus di TikTok!"',
     '"# --- KOLOM UTAMA ---"',
     '"# 1. filename      : Nama file video persis (contoh: video1.mp4). Boleh kosong jika urutan sama."',
     '"# 2. title         : Judul video (maks 100 karakter untuk YouTube)."',
     '"# 3. description   : Deskripsi/caption (pakai Alt+Enter di Excel atau tulis \\n untuk baris baru)."',
-    '"# 4. tags          : Tag/Keyword YouTube pisahkan koma (contoh: shorts, fakta unik, edukasi)."',
-    '"# 5. scheduled_at  : Jadwal tayang YYYY-MM-DD HH:MM (contoh: 2026-12-05 18:00). Kosongkan = ikut interval."',
-    '"# --- KOLOM ADVANCED (OPSIONAL, KOSONGKAN UNTUK IKUT SETTING FORM) ---"',
-    '"# 6. category_id   : Kategori YouTube -> 22=People&Blogs | 27=Education | 28=Science&Tech | 24=Entertainment | 1=Film&Animation"',
-    '"# 7. privacy       : YouTube (public / unlisted / private) | TikTok (PUBLIC_TO_EVERYONE / SELF_ONLY / MUTUAL_FOLLOW_FRIENDS)"',
-    '"# 8. is_ai         : Label Konten AI / AIGC (true / false) -> kirim ke TikTok & YouTube."',
-    '"# 9. made_for_kids : Video khusus anak-anak YouTube (true / false)."',
-    '"# 10. allow_comment: Izinkan komentar TikTok (true / false)."',
-    '"# 11. allow_duet   : Izinkan duet TikTok (true / false)."',
-    '"# 12. allow_stitch : Izinkan stitch TikTok (true / false)."',
+    '"# 4. tags          : Tag Advance KHUSUS YouTube, pisahkan koma (contoh: shorts, fakta unik, edukasi)."',
+    '"# 5. scheduled_at  : Default otomatis Hari Ini + 2 Jam, seling 5 Jam/video (format YYYY-MM-DD HH:MM)."',
+    '"# --- KOLOM ADVANCED (DEFAULT SUDAH DIISI SESUAI SETTING UTAMA) ---"',
+    '"# 6. category_id   : Default 22 (People & Blogs) | 27=Education | 28=Science&Tech | 24=Entertainment | 1=Film&Animation"',
+    '"# 7. privacy       : Default public (YouTube: public/unlisted/private | TikTok: PUBLIC_TO_EVERYONE/SELF_ONLY)"',
+    '"# 8. is_ai         : Default true (Label Konten AI / AIGC untuk TikTok & YouTube)."',
+    '"# 9. made_for_kids : Default false (Bukan khusus anak-anak)."',
+    '"# 10. allow_comment: Default true (Izinkan komentar TikTok)."',
+    '"# 11. allow_duet   : Default false (Tidak izinkan duet TikTok)."',
+    '"# 12. allow_stitch : Default false (Tidak izinkan stitch TikTok)."',
     '"# =================================================================================="',
     '',
     'filename,title,description,tags,scheduled_at,category_id,privacy,is_ai,made_for_kids,allow_comment,allow_duet,allow_stitch',
@@ -547,11 +567,12 @@ document.getElementById('btnDownloadCsv').addEventListener('click', () => {
   const rows = selectedFiles.length
     ? selectedFiles.map((f, i) => {
         const clean = f.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ');
-        return `"${f.name}","${clean} #Shorts","Paragraf 1 deskripsi video #${i + 1}.\\n\\n#shorts #edukasi #faktaunik","shorts, edukasi, fakta unik","",27,public,true,false,true,true,true`;
+        const sched = formatCsvDateTime(new Date(baseStartMs + i * fiveHoursMs));
+        return `"${f.name}","${clean} #shorts","Paragraf 1 deskripsi video #${i + 1}.\\n\\n#shorts #edukasi #faktaunik","shorts, edukasi, fakta unik","${sched}",22,public,true,false,true,false,false`;
       })
     : [
-        '"video1.mp4","Contoh Judul Video 1 #Shorts","Paragraf 1 deskripsi video 1.\\n\\n#shorts #fakta #edukasi","shorts, fakta unik, edukasi","2026-12-05 18:00",27,public,true,false,true,true,true',
-        '"video2.mp4","Contoh Judul Video 2 #Shorts","Paragraf 1 deskripsi video 2.\\n\\n#shorts #sains #teknologi","shorts, sains, teknologi","2026-12-06 18:00",28,public,true,false,true,true,true',
+        `"video1.mp4","Contoh Judul Video 1 #shorts","Paragraf 1 deskripsi video 1.\\n\\n#shorts #fakta #edukasi","shorts, fakta unik, edukasi","${formatCsvDateTime(new Date(baseStartMs))}",22,public,true,false,true,false,false`,
+        `"video2.mp4","Contoh Judul Video 2 #shorts","Paragraf 1 deskripsi video 2.\\n\\n#shorts #sains #teknologi","shorts, sains, teknologi","${formatCsvDateTime(new Date(baseStartMs + fiveHoursMs))}",22,public,true,false,true,false,false`,
       ];
 
   // Tambahkan UTF-8 BOM (\uFEFF) agar Excel membaca karakter & pemisah kolom dengan rapi

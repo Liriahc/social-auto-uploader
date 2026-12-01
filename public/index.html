@@ -142,11 +142,11 @@
           <!-- Label Konten AI -->
           <div class="ai-box">
             <label class="check-inline">
-              <input type="checkbox" id="isAiGenerated" />
+              <input type="checkbox" id="isAiGenerated" checked />
               <span><strong>Konten ini dibuat dengan AI (AI-Generated / AIGC)</strong></span>
             </label>
             <p class="hint" style="margin:6px 0 0">
-              Otomatis mengirim label <code>is_aigc: true</code> ke <strong>TikTok</strong> dan <code>containsSyntheticMedia: true</code> ke <strong>YouTube</strong>. (Untuk FB/IG, Meta belum membuka flag AI di API publik.)
+              Otomatis mengirim label <code>is_aigc: true</code> ke <strong>TikTok</strong> dan <code>containsSyntheticMedia: true</code> ke <strong>YouTube</strong>. (Hashtag <code>#short/#shorts</code> juga otomatis disesuaikan: dihapus di TikTok, diganti <code>#reels #reel</code> di FB &amp; IG.)
             </p>
           </div>
         </div>
@@ -170,13 +170,14 @@
               <div class="field">
                 <label for="scheduleMode">Mode Waktu</label>
                 <select id="scheduleMode">
+                  <option value="schedule" selected>Jadwalkan Tanggal &amp; Jam (Default +2 Jam)</option>
                   <option value="now">Upload Sekarang</option>
-                  <option value="schedule">Jadwalkan Tanggal &amp; Jam</option>
                 </select>
               </div>
               <div class="field">
                 <label for="intervalMinutes">Jeda Antar Video (Batch)</label>
                 <select id="intervalMinutes">
+                  <option value="300" selected>Setiap 5 Jam (Default)</option>
                   <option value="0">Otomatis aman (30 dtk)</option>
                   <option value="30">Setiap 30 Menit</option>
                   <option value="60">Setiap 1 Jam</option>
@@ -187,8 +188,8 @@
                 </select>
               </div>
             </div>
-            <div class="field hidden" id="scheduleStartWrap">
-              <label for="scheduleStart">Mulai Tayang Pada (Tanggal &amp; Jam)</label>
+            <div class="field" id="scheduleStartWrap">
+              <label for="scheduleStart">Mulai Tayang Pada (Otomatis Hari Ini + 2 Jam)</label>
               <input type="datetime-local" id="scheduleStart" />
             </div>
           </div>
@@ -199,9 +200,9 @@
             <div class="field">
               <label for="youtubePrivacy">Privasi</label>
               <select id="youtubePrivacy">
-                <option value="private">Private (Disarankan saat testing)</option>
+                <option value="public" selected>Public (Default)</option>
                 <option value="unlisted">Unlisted</option>
-                <option value="public">Public</option>
+                <option value="private">Private (Testing)</option>
               </select>
             </div>
             <label class="check-inline">
@@ -225,15 +226,15 @@
               <div class="field">
                 <label for="tiktokPrivacy">Siapa yang dapat menonton?</label>
                 <select id="tiktokPrivacy">
+                  <option value="PUBLIC_TO_EVERYONE" selected>Publik (Semua Orang)</option>
                   <option value="SELF_ONLY">Hanya Saya (Private / Sandbox)</option>
-                  <option value="PUBLIC_TO_EVERYONE">Publik (Semua Orang)</option>
                   <option value="MUTUAL_FOLLOW_FRIENDS">Teman (Mutual)</option>
                   <option value="FOLLOWER_OF_CREATOR">Pengikut</option>
                 </select>
               </div>
             </div>
             <div class="checks-row">
-              <label class="check-inline"><input type="checkbox" id="ttAllowComment" /> <span>Izinkan Komentar</span></label>
+              <label class="check-inline"><input type="checkbox" id="ttAllowComment" checked /> <span>Izinkan Komentar</span></label>
               <label class="check-inline"><input type="checkbox" id="ttAllowDuet" /> <span>Izinkan Duet</span></label>
               <label class="check-inline"><input type="checkbox" id="ttAllowStitch" /> <span>Izinkan Stitch</span></label>
             </div>

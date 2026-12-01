@@ -36,6 +36,39 @@ function writeQueue(items) {
 }
 
 /**
+ * Menyesuaikan hashtag #short / #shorts secara otomatis per platform:
+ * - YouTube  : dibiarkan apa adanya (termasuk #short / #shorts)
+ * - FB & IG  : hapus #short / #shorts, lalu pastikan ada #reels #reel
+ * - TikTok   : hapus #short / #shorts tanpa menambahkan apa-apa
+ */
+function stripShortHashtags(text) {
+  return String(text || '')
+    .replace(/(^|\s)#shorts?\b/gi, '$1')
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+function formatCaptionForPlatform(title, description, platform) {
+  if (platform === 'youtube') {
+    return { title: title || '', description: description || '' };
+  }
+  const cleanTitle = stripShortHashtags(title);
+  let cleanDesc = stripShortHashtags(description);
+
+  if (platform === 'facebook' || platform === 'instagram') {
+    const addTags = [];
+    if (!/(^|\s)#reels\b/i.test(cleanDesc)) addTags.push('#reels');
+    if (!/(^|\s)#reel\b/i.test(cleanDesc)) addTags.push('#reel');
+    if (addTags.length > 0) {
+      cleanDesc = cleanDesc ? `${cleanDesc}\n\n${addTags.join(' ')}` : addTags.join(' ');
+    }
+  }
+
+  return { title: cleanTitle, description: cleanDesc };
+}
+
+/**
  * Menjalankan proses upload 1 video ke semua platform target.
  */
 async function executeUploadJob(job) {
@@ -81,20 +114,23 @@ async function executeUploadJob(job) {
           publishAt: youtubePublishAt || null,
         });
       } else if (platform === 'facebook') {
+        const fbText = formatCaptionForPlatform(title, description, 'facebook');
         results.facebook = await meta.uploadFacebookVideo({
           filePath,
-          title,
-          description,
+          title: fbText.title,
+          description: fbText.description,
         });
       } else if (platform === 'instagram') {
+        const igText = formatCaptionForPlatform(title, description, 'instagram');
         results.instagram = await meta.uploadInstagramReels({
           filePath,
-          caption: [title, description].filter(Boolean).join('\n\n'),
+          caption: [igText.title, igText.description].filter(Boolean).join('\n\n'),
         });
       } else if (platform === 'tiktok') {
+        const ttText = formatCaptionForPlatform(title, description, 'tiktok');
         results.tiktok = await tiktok.uploadVideo({
           filePath,
-          title: [title, description].filter(Boolean).join('\n\n').slice(0, 2200),
+          title: [ttText.title, ttText.description].filter(Boolean).join('\n\n').slice(0, 2200),
           privacyLevel: tiktokPrivacy,
           postMode: tiktokPostMode,
           disableComment: tiktokDisableComment,
