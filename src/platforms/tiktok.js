@@ -44,12 +44,15 @@ function getAuthUrl(state) {
     code_challenge: challenge,
     code_challenge_method: 'S256',
   });
-  return `${TIKTOK_AUTH_URL}?${params.toString()}`;
+  return {
+    url: `${TIKTOK_AUTH_URL}?${params.toString()}`,
+    codeVerifier: verifier,
+  };
 }
 
-async function handleCallback(code, state) {
+async function handleCallback(code, state, fallbackVerifier = '') {
   const cfg = getConfig();
-  const codeVerifier = pkceStore.get(state) || '';
+  const codeVerifier = pkceStore.get(state) || fallbackVerifier || '';
   pkceStore.delete(state);
 
   const body = new URLSearchParams({

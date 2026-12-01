@@ -91,18 +91,104 @@ app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use(express.static(path.join(__dirname, '..', 'public')));
 
-// State CSRF sederhana untuk OAuth
+// Helper cookie ringan (penting untuk Vercel serverless agar state/PKCE & token tidak hilang antar request)
+function parseCookies(req) {
+  const raw = req.headers.cookie || '';
+  const out = {};
+  raw.split(';').forEach((part) => {
+    const idx = part.indexOf('=');
+    if (idx === -1) return;
+    const k = part.slice(0, idx).trim();
+    const v = part.slice(idx + 1).trim();
+    try {
+      out[k] = decodeURIComponent(v);
+    } catch {
+      out[k] = v;
+    }
+  });
+  return out;
+}
+
+function setCookie(res, name, value, maxAgeSec = 900) {
+  const isHttps = getBaseUrl().startsWith('https://');
+  const attrs = [
+    `${name}=${encodeURIComponent(value)}`,
+    'Path=/',
+    'HttpOnly',
+    'SameSite=Lax',
+    `Max-Age=${maxAgeSec}`,
+  ];
+  if (isHttps) attrs.push('Secure');
+  const existing = res.getHeader('Set-Cookie');
+  const list = Array.isArray(existing) ? existing : existing ? [existing] : [];
+  list.push(attrs.join('; '));
+  res.setHeader('Set-Cookie', list);
+}
+
+// Sinkronisasi token dari cookie pada lingkungan Vercel serverless
+app.use((req, res, next) => {
+  if (process.env.VERCEL) {
+    const cookies = parseCookies(req);
+    if (cookies.sau_tokens) {
+      try {
+        const parsed = JSON.parse(Buffer.from(cookies.sau_tokens, 'base64url').toString('utf8'));
+        for (const [plat, tok] of Object.entries(parsed)) {
+          if (tok && !storage.getPlatformToken(plat)) {
+            storage.savePlatformToken(plat, tok);
+          }
+        }
+      } catch {}
+    }
+  }
+  next();
+});
+
+function persistTokensCookie(res) {
+  if (!process.env.VERCEL) return;
+  try {
+    const all = storage.getTokens();
+    const encoded = Buffer.from(JSON.stringify(all), 'utf8').toString('base64url');
+    setCookie(res, 'sau_tokens', encoded, 7 * 24 * 3600);
+  } catch {}
+}
+
+// State CSRF sederhana untuk OAuth (memori + cookie fallback untuk Vercel)
 const oauthStates = new Map();
-function createState(platform) {
+function createState(platform, res, extra = {}) {
   const state = crypto.randomBytes(16).toString('hex');
-  oauthStates.set(state, { platform, createdAt: Date.now() });
+  oauthStates.set(state, { platform, createdAt: Date.now(), ...extra });
+  if (res) {
+    const payload = Buffer.from(
+      JSON.stringify({ state, platform, createdAt: Date.now(), ...extra }),
+      'utf8'
+    ).toString('base64url');
+    setCookie(res, `oauth_${platform}`, payload, 900);
+  }
   return state;
 }
-function consumeState(state, expectedPlatform) {
+function consumeState(state, expectedPlatform, req) {
   const entry = oauthStates.get(state);
   oauthStates.delete(state);
-  if (!entry || entry.platform !== expectedPlatform) return false;
-  return Date.now() - entry.createdAt < 15 * 60 * 1000;
+  if (entry && entry.platform === expectedPlatform && Date.now() - entry.createdAt < 15 * 60 * 1000) {
+    return entry;
+  }
+  if (req) {
+    const cookies = parseCookies(req);
+    const raw = cookies[`oauth_${expectedPlatform}`];
+    if (raw) {
+      try {
+        const parsed = JSON.parse(Buffer.from(raw, 'base64url').toString('utf8'));
+        if (
+          parsed.state === state &&
+          parsed.platform === expectedPlatform &&
+          Date.now() - parsed.createdAt < 15 * 60 * 1000
+        ) {
+          return parsed;
+        }
+      } catch {}
+    }
+  }
+  return null;
 }
 
 // ============================================================================
@@ -210,18 +296,19 @@ app.get('/auth/youtube', (req, res) => {
   if (!youtube.isConfigured()) {
     return res.status(400).send('YOUTUBE_CLIENT_ID / YOUTUBE_CLIENT_SECRET belum diisi di file .env');
   }
-  const state = createState('youtube');
+  const state = createState('youtube', res);
   res.redirect(youtube.getAuthUrl(state));
 });
 
 app.get('/auth/youtube/callback', async (req, res) => {
   const { code, state, error } = req.query;
   if (error) return res.redirect(`/?error=${encodeURIComponent(`YouTube OAuth ditolak: ${error}`)}`);
-  if (!code || !consumeState(state, 'youtube')) {
+  if (!code || !consumeState(state, 'youtube', req)) {
     return res.redirect('/?error=State+OAuth+YouTube+tidak+valid');
   }
   try {
     await youtube.handleCallback(code);
+    persistTokensCookie(res);
     res.redirect('/?connected=youtube');
   } catch (err) {
     console.error('[YouTube Callback Error]', err.response?.data || err.message);
@@ -233,7 +320,7 @@ app.get('/auth/meta', (req, res) => {
   if (!meta.isConfigured()) {
     return res.status(400).send('META_APP_ID / META_APP_SECRET belum diisi di file .env');
   }
-  const state = createState('meta');
+  const state = createState('meta', res);
   res.redirect(meta.getAuthUrl(state));
 });
 
@@ -242,11 +329,12 @@ app.get('/auth/meta/callback', async (req, res) => {
   if (error) {
     return res.redirect(`/?error=${encodeURIComponent(error_description || error)}`);
   }
-  if (!code || !consumeState(state, 'meta')) {
+  if (!code || !consumeState(state, 'meta', req)) {
     return res.redirect('/?error=State+OAuth+Meta+tidak+valid');
   }
   try {
     await meta.handleCallback(code);
+    persistTokensCookie(res);
     res.redirect('/?connected=meta');
   } catch (err) {
     console.error('[Meta Callback Error]', err.response?.data || err.message);
@@ -258,8 +346,16 @@ app.get('/auth/tiktok', (req, res) => {
   if (!tiktok.isConfigured()) {
     return res.status(400).send('TIKTOK_CLIENT_KEY / TIKTOK_CLIENT_SECRET belum diisi di file .env');
   }
-  const state = createState('tiktok');
-  res.redirect(tiktok.getAuthUrl(state));
+  const tempState = crypto.randomBytes(16).toString('hex');
+  const { url, codeVerifier } = tiktok.getAuthUrl(tempState);
+  // Simpan state + codeVerifier ke cookie & map agar aman di Vercel serverless
+  oauthStates.set(tempState, { platform: 'tiktok', createdAt: Date.now(), codeVerifier });
+  const payload = Buffer.from(
+    JSON.stringify({ state: tempState, platform: 'tiktok', createdAt: Date.now(), codeVerifier }),
+    'utf8'
+  ).toString('base64url');
+  setCookie(res, 'oauth_tiktok', payload, 900);
+  res.redirect(url);
 });
 
 app.get('/auth/tiktok/callback', async (req, res) => {
@@ -267,11 +363,13 @@ app.get('/auth/tiktok/callback', async (req, res) => {
   if (error) {
     return res.redirect(`/?error=${encodeURIComponent(error_description || error)}`);
   }
-  if (!code || !consumeState(state, 'tiktok')) {
+  const stateData = consumeState(state, 'tiktok', req);
+  if (!code || !stateData) {
     return res.redirect('/?error=State+OAuth+TikTok+tidak+valid');
   }
   try {
-    await tiktok.handleCallback(code, state);
+    await tiktok.handleCallback(code, state, stateData.codeVerifier || '');
+    persistTokensCookie(res);
     res.redirect('/?connected=tiktok');
   } catch (err) {
     console.error('[TikTok Callback Error]', err.response?.data || err.message);
@@ -361,6 +459,7 @@ app.post('/api/disconnect/:platform', (req, res) => {
     return res.status(400).json({ error: 'Platform tidak dikenal.' });
   }
   storage.removePlatformToken(platform);
+  persistTokensCookie(res);
   res.json({ success: true });
 });
 
