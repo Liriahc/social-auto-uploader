@@ -207,14 +207,22 @@ input:focus, textarea:focus, select:focus { outline: 2px solid var(--primary); b
   margin-bottom: 10px; font-size: 0.85rem;
 }
 .batch-items {
-  display: grid; gap: 8px; max-height: 220px; overflow-y: auto; padding-right: 4px;
+  display: grid; gap: 8px; max-height: 260px; overflow-y: auto; padding-right: 4px;
 }
 .batch-row {
-  display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center;
+  display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: start;
   padding: 8px; border-radius: 8px; background: var(--surface-2);
 }
 .batch-row small { display: block; color: var(--muted); font-size: 0.74rem; margin-bottom: 4px; }
-.batch-row input[type="text"] { padding: 6px 8px; font-size: 0.82rem; }
+.batch-row input[type="text"] { padding: 6px 8px; font-size: 0.82rem; margin-bottom: 5px; }
+.batch-meta-preview { font-size: 0.74rem; color: #93c5fd; margin-top: 2px; word-break: break-word; }
+
+.sheet-toolbar {
+  padding: 10px; border-radius: 8px; margin-bottom: 10px;
+  background: rgba(59, 130, 246, 0.08); border: 1px solid rgba(59, 130, 246, 0.25);
+}
+.sheet-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.paste-sheet-box { margin-top: 8px; }
 
 .queue-actions { display: flex; gap: 8px; margin-top: 8px; }
 .tag-ai {

@@ -571,7 +571,9 @@ app.post('/api/upload', upload.array('videos', 30), async (req, res) => {
     const file = files[0];
     const metaItem = itemsMeta[0] || {};
     const title = metaItem.title || baseTitle || file.originalname.replace(/\.[^.]+$/, '');
-    const description = metaItem.description ?? baseDescription;
+    const description = metaItem.description !== undefined && metaItem.description !== '' ? metaItem.description : baseDescription;
+    const itemTags = Array.isArray(metaItem.tags) && metaItem.tags.length ? metaItem.tags : tags;
+    const itemAi = typeof metaItem.isAiGenerated === 'boolean' ? metaItem.isAiGenerated : isAiGenerated;
 
     try {
       const historyItem = await scheduler.executeUploadJob({
@@ -582,6 +584,8 @@ app.post('/api/upload', upload.array('videos', 30), async (req, res) => {
         title,
         description,
         ...commonOpts,
+        tags: itemTags,
+        isAiGenerated: itemAi,
       });
       return res.json({ success: true, mode: 'immediate', job: historyItem });
     } catch (err) {
@@ -616,7 +620,12 @@ app.post('/api/upload', upload.array('videos', 30), async (req, res) => {
     const title =
       metaItem.title ||
       (files.length > 1 && baseTitle ? `${baseTitle} #${idx + 1}` : baseTitle || cleanName);
-    const description = metaItem.description ?? baseDescription;
+    const description =
+      metaItem.description !== undefined && metaItem.description !== ''
+        ? metaItem.description
+        : baseDescription;
+    const itemTags = Array.isArray(metaItem.tags) && metaItem.tags.length ? metaItem.tags : tags;
+    const itemAi = typeof metaItem.isAiGenerated === 'boolean' ? metaItem.isAiGenerated : isAiGenerated;
     const itemScheduledAt = metaItem.scheduledAt
       ? new Date(metaItem.scheduledAt).toISOString()
       : new Date(startTimeMs + idx * effectiveIntervalMs).toISOString();
@@ -629,6 +638,8 @@ app.post('/api/upload', upload.array('videos', 30), async (req, res) => {
       description,
       scheduledAt: itemScheduledAt,
       ...commonOpts,
+      tags: itemTags,
+      isAiGenerated: itemAi,
     });
   });
 

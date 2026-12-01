@@ -98,6 +98,29 @@
               <strong id="batchCountLabel">0 video dipilih</strong>
               <button type="button" id="btnClearFiles" class="btn btn-ghost btn-sm">Hapus Pilihan</button>
             </div>
+
+            <!-- Auto-Isi dari Spreadsheet (CSV / Google Sheets / Excel) -->
+            <div class="sheet-toolbar">
+              <div class="sheet-actions">
+                <button type="button" id="btnDownloadCsv" class="btn btn-ghost btn-sm">⬇ Template CSV</button>
+                <label class="btn btn-primary btn-sm" style="cursor:pointer">
+                  ⬆ Import CSV
+                  <input type="file" id="csvFileInput" accept=".csv,.tsv,.txt" style="display:none" />
+                </label>
+                <button type="button" id="btnTogglePasteSheet" class="btn btn-ghost btn-sm">📋 Paste Google Sheets / Excel</button>
+              </div>
+              <p class="hint" style="margin:6px 0 0">
+                Kolom: <code>filename, title, description, tags, scheduled_at, is_ai</code> (cocokkan otomatis by nama file atau urutan baris).
+              </p>
+              <div id="pasteSheetBox" class="paste-sheet-box hidden">
+                <textarea id="pasteSheetText" rows="4" placeholder="Copy baris dari Google Sheets / Excel (termasuk header filename, title, description, tags, scheduled_at, is_ai) lalu Ctrl+V di sini..."></textarea>
+                <div style="display:flex;gap:8px;margin-top:6px">
+                  <button type="button" id="btnApplyPasteSheet" class="btn btn-primary btn-sm">Terapkan ke Daftar Video</button>
+                  <button type="button" id="btnClosePasteSheet" class="btn btn-ghost btn-sm">Tutup</button>
+                </div>
+              </div>
+            </div>
+
             <div id="batchItems" class="batch-items"></div>
           </div>
 

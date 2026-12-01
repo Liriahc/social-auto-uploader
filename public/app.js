@@ -284,8 +284,10 @@ document.getElementById('scheduleMode').addEventListener('change', (e) => {
   }
 });
 
-// Handle pemilihan 1 atau banyak file (Batch Upload)
+// Handle pemilihan 1 atau banyak file (Batch Upload) + Import Spreadsheet (CSV / Google Sheets)
 let selectedFiles = [];
+let batchMetaStore = [];
+
 function renderBatchFiles() {
   const wrap = document.getElementById('batchListWrap');
   const list = document.getElementById('batchItems');
@@ -307,31 +309,233 @@ function renderBatchFiles() {
   preview.src = URL.createObjectURL(selectedFiles[0]);
   preview.classList.remove('hidden');
 
-  countLabel.textContent = `${selectedFiles.length} video siap diunggah (edit judul per video jika perlu):`;
+  countLabel.textContent = `${selectedFiles.length} video siap diunggah:`;
   wrap.classList.remove('hidden');
 
   list.innerHTML = selectedFiles
     .map((file, i) => {
-      const autoTitle = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ');
+      const m = batchMetaStore[i] || {};
+      const autoTitle = m.title || file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ');
+      const descVal = m.description || '';
+      const extras = [];
+      if (m.tags && m.tags.length) extras.push(`Tags: ${m.tags.join(', ')}`);
+      if (m.scheduledAt) extras.push(`Jadwal: ${m.scheduledAt}`);
+      if (m.isAiGenerated === true) extras.push('AI: Ya');
       return `
         <div class="batch-row">
           <div>
             <small>#${i + 1} · ${file.name} (${(file.size / 1024 / 1024).toFixed(1)} MB)</small>
             <input type="text" class="batch-title-input" data-index="${i}" value="${autoTitle.replace(/"/g, '&quot;')}" placeholder="Judul video #${i + 1}" maxlength="100" />
+            <input type="text" class="batch-desc-input" data-index="${i}" value="${descVal.replace(/"/g, '&quot;')}" placeholder="Deskripsi / caption khusus video #${i + 1} (opsional)" />
+            ${extras.length ? `<div class="batch-meta-preview">${extras.join(' · ')}</div>` : ''}
           </div>
           <span class="status-pill">#${i + 1}</span>
         </div>`;
     })
     .join('');
+
+  // Sinkronkan edit manual ke batchMetaStore
+  document.querySelectorAll('.batch-title-input').forEach((inp) => {
+    inp.addEventListener('input', (e) => {
+      const idx = Number(e.target.dataset.index);
+      batchMetaStore[idx] = { ...(batchMetaStore[idx] || {}), title: e.target.value };
+    });
+  });
+  document.querySelectorAll('.batch-desc-input').forEach((inp) => {
+    inp.addEventListener('input', (e) => {
+      const idx = Number(e.target.dataset.index);
+      batchMetaStore[idx] = { ...(batchMetaStore[idx] || {}), description: e.target.value };
+    });
+  });
 }
+
+// Parser CSV / TSV (mendukung koma ',', titik koma ';' Excel Indonesia, dan Tab '\t' Google Sheets)
+function parseDelimitedTable(rawText) {
+  const text = rawText.replace(/^\uFEFF/, '').trim();
+  if (!text) return [];
+
+  const firstLine = text.split(/\r?\n/)[0] || '';
+  let delimiter = ',';
+  if (firstLine.includes('\t')) delimiter = '\t';
+  else if (firstLine.split(';').length > firstLine.split(',').length) delimiter = ';';
+
+  const rows = [];
+  let row = [];
+  let cell = '';
+  let inQuotes = false;
+
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    const next = text[i + 1];
+    if (inQuotes) {
+      if (ch === '"' && next === '"') {
+        cell += '"';
+        i++;
+      } else if (ch === '"') {
+        inQuotes = false;
+      } else {
+        cell += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === delimiter) {
+      row.push(cell.trim());
+      cell = '';
+    } else if (ch === '\r' && next === '\n') {
+      row.push(cell.trim());
+      rows.push(row);
+      row = [];
+      cell = '';
+      i++;
+    } else if (ch === '\n' || ch === '\r') {
+      row.push(cell.trim());
+      rows.push(row);
+      row = [];
+      cell = '';
+    } else {
+      cell += ch;
+    }
+  }
+  if (cell.length > 0 || row.length > 0) {
+    row.push(cell.trim());
+    rows.push(row);
+  }
+  return rows.filter((r) => r.some((c) => c !== ''));
+}
+
+function applySpreadsheetText(rawText) {
+  const rows = parseDelimitedTable(rawText);
+  if (rows.length === 0) {
+    showAlert('Data spreadsheet kosong atau format tidak terbaca.', 'err');
+    return;
+  }
+
+  // Deteksi apakah baris pertama adalah header
+  const firstLower = rows[0].map((c) => c.toLowerCase());
+  const hasHeader = firstLower.some((c) => ['filename', 'file', 'title', 'judul', 'description', 'caption'].includes(c));
+  const headers = hasHeader
+    ? firstLower
+    : ['filename', 'title', 'description', 'tags', 'scheduled_at', 'is_ai'];
+  const dataRows = hasHeader ? rows.slice(1) : rows;
+
+  const colIdx = (names) => headers.findIndex((h) => names.includes(h));
+  const iFile = colIdx(['filename', 'file', 'nama_file']);
+  const iTitle = colIdx(['title', 'judul']);
+  const iDesc = colIdx(['description', 'deskripsi', 'caption']);
+  const iTags = colIdx(['tags', 'tag', 'hashtag']);
+  const iSched = colIdx(['scheduled_at', 'schedule', 'jadwal', 'waktu']);
+  const iAi = colIdx(['is_ai', 'ai', 'aigc', 'is_aigc']);
+
+  const parsedEntries = dataRows.map((r) => {
+    const rawTags = iTags >= 0 ? r[iTags] || '' : '';
+    const tagsArr = rawTags
+      .split(/[,;|]/)
+      .map((t) => t.trim())
+      .filter(Boolean);
+    const rawAi = iAi >= 0 ? (r[iAi] || '').toLowerCase() : '';
+    const isAi =
+      rawAi === 'true' || rawAi === 'ya' || rawAi === 'yes' || rawAi === '1'
+        ? true
+        : rawAi === 'false' || rawAi === 'tidak' || rawAi === 'no' || rawAi === '0'
+        ? false
+        : undefined;
+    return {
+      filename: iFile >= 0 ? (r[iFile] || '').trim() : '',
+      title: iTitle >= 0 ? (r[iTitle] || '').trim() : '',
+      description: iDesc >= 0 ? (r[iDesc] || '').trim() : '',
+      tags: tagsArr,
+      scheduledAt: iSched >= 0 ? (r[iSched] || '').trim() : '',
+      isAiGenerated: isAi,
+    };
+  });
+
+  // Cocokkan berdasarkan filename (persis / tanpa ekstensi), fallback ke urutan baris
+  let matchedCount = 0;
+  selectedFiles.forEach((file, idx) => {
+    const fLower = file.name.toLowerCase();
+    const fBase = fLower.replace(/\.[^.]+$/, '');
+    let match = parsedEntries.find((e) => {
+      if (!e.filename) return false;
+      const eLower = e.filename.toLowerCase();
+      return eLower === fLower || eLower.replace(/\.[^.]+$/, '') === fBase;
+    });
+    if (!match && parsedEntries[idx]) {
+      match = parsedEntries[idx];
+    }
+    if (match) {
+      batchMetaStore[idx] = {
+        ...(batchMetaStore[idx] || {}),
+        title: match.title || (batchMetaStore[idx]?.title || ''),
+        description: match.description || '',
+        tags: match.tags || [],
+        scheduledAt: match.scheduledAt || '',
+        isAiGenerated: match.isAiGenerated,
+      };
+      matchedCount++;
+    }
+  });
+
+  // Jika ada kolom scheduled_at yang diisi, otomatis set Mode Waktu ke Jadwalkan
+  if (batchMetaStore.some((m) => m && m.scheduledAt)) {
+    document.getElementById('scheduleMode').value = 'schedule';
+    document.getElementById('scheduleStartWrap').classList.remove('hidden');
+  }
+
+  renderBatchFiles();
+  showAlert(`Berhasil mengisi otomatis ${matchedCount} dari ${selectedFiles.length} video dari spreadsheet!`, 'ok');
+}
+
+document.getElementById('btnDownloadCsv').addEventListener('click', () => {
+  const header = 'filename,title,description,tags,scheduled_at,is_ai';
+  const rows = selectedFiles.length
+    ? selectedFiles.map((f, i) => {
+        const clean = f.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ');
+        return `"${f.name}","${clean} #Shorts","Deskripsi video #${i + 1} #shorts","shorts,edukasi","",false`;
+      })
+    : [
+        '"video1.mp4","Judul Video 1 #Shorts","Deskripsi singkat video 1 #shorts","shorts,fakta","2026-12-05 18:00",true',
+        '"video2.mp4","Judul Video 2 #Shorts","Deskripsi singkat video 2 #shorts","shorts,edukasi","2026-12-06 18:00",true',
+      ];
+  const csv = [header, ...rows].join('\r\n');
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'template-batch-upload.csv';
+  a.click();
+});
+
+document.getElementById('csvFileInput').addEventListener('change', (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    applySpreadsheetText(String(reader.result || ''));
+    e.target.value = '';
+  };
+  reader.readAsText(file, 'utf-8');
+});
+
+document.getElementById('btnTogglePasteSheet').addEventListener('click', () => {
+  document.getElementById('pasteSheetBox').classList.toggle('hidden');
+});
+document.getElementById('btnClosePasteSheet').addEventListener('click', () => {
+  document.getElementById('pasteSheetBox').classList.add('hidden');
+});
+document.getElementById('btnApplyPasteSheet').addEventListener('click', () => {
+  const raw = document.getElementById('pasteSheetText').value;
+  applySpreadsheetText(raw);
+  document.getElementById('pasteSheetBox').classList.add('hidden');
+});
 
 document.getElementById('videoFiles').addEventListener('change', (e) => {
   selectedFiles = Array.from(e.target.files || []).slice(0, 30);
+  batchMetaStore = selectedFiles.map(() => ({}));
   renderBatchFiles();
 });
 
 document.getElementById('btnClearFiles').addEventListener('click', () => {
   selectedFiles = [];
+  batchMetaStore = [];
   document.getElementById('videoFiles').value = '';
   renderBatchFiles();
 });
@@ -351,8 +555,9 @@ document.getElementById('uploadForm').addEventListener('submit', async (e) => {
 
   const scheduleMode = document.getElementById('scheduleMode').value;
   const scheduleStart = document.getElementById('scheduleStart').value;
-  if (scheduleMode === 'schedule' && !scheduleStart) {
-    showAlert('Pilih tanggal & jam mulai tayang untuk mode Jadwalkan.', 'err');
+  const hasPerItemSchedule = batchMetaStore.some((m) => m && m.scheduledAt);
+  if (scheduleMode === 'schedule' && !scheduleStart && !hasPerItemSchedule) {
+    showAlert('Pilih tanggal & jam mulai tayang untuk mode Jadwalkan (atau isi kolom scheduled_at di spreadsheet).', 'err');
     return;
   }
 
@@ -365,9 +570,18 @@ document.getElementById('uploadForm').addEventListener('submit', async (e) => {
       : 'Sedang mengunggah video ke platform terpilih...';
   resultBox.classList.add('hidden');
 
-  const itemsMeta = Array.from(document.querySelectorAll('.batch-title-input')).map((input) => ({
-    title: input.value.trim(),
-  }));
+  const titleInputs = Array.from(document.querySelectorAll('.batch-title-input'));
+  const descInputs = Array.from(document.querySelectorAll('.batch-desc-input'));
+  const itemsMeta = selectedFiles.map((_, idx) => {
+    const stored = batchMetaStore[idx] || {};
+    return {
+      title: (titleInputs[idx]?.value || stored.title || '').trim(),
+      description: (descInputs[idx]?.value || stored.description || '').trim(),
+      tags: stored.tags || [],
+      scheduledAt: stored.scheduledAt || '',
+      isAiGenerated: stored.isAiGenerated,
+    };
+  });
 
   const formData = new FormData();
   selectedFiles.forEach((file) => formData.append('videos', file));
