@@ -114,50 +114,87 @@ async function executeUploadJob(job) {
       ? nativeScheduleAt
       : youtubePublishAt || null;
 
-  const tasks = targets.map(async (platform) => {
+  // Upload satu per satu (sequential) + auto-retry 2x untuk error jaringan (ECONNRESET/ETIMEDOUT)
+  // agar upload file besar (50-150 MB) tidak saling berebut bandwidth dan putus koneksi.
+  const isTransientNetErr = (err) => {
+    const code = err?.code || '';
+    const msg = String(err?.message || '');
+    return (
+      ['ECONNRESET', 'ETIMEDOUT', 'ECONNABORTED', 'EPIPE', 'ENOTFOUND'].includes(code) ||
+      /ECONNRESET|ETIMEDOUT|socket hang up|EPIPE/i.test(msg)
+    );
+  };
+
+  async function runWithRetry(fn, maxRetries = 2) {
+    let lastErr;
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      try {
+        return await fn();
+      } catch (err) {
+        lastErr = err;
+        if (attempt < maxRetries && isTransientNetErr(err)) {
+          console.warn(`[Scheduler] Koneksi terputus (${err.message}), mencoba ulang (${attempt + 1}/${maxRetries})...`);
+          await new Promise((r) => setTimeout(r, 5000));
+          continue;
+        }
+        throw err;
+      }
+    }
+    throw lastErr;
+  }
+
+  for (const platform of targets) {
     try {
       if (platform === 'youtube') {
         const ytText = formatCaptionForPlatform(title, description, 'youtube');
-        results.youtube = await youtube.uploadVideo({
-          filePath,
-          mimeType,
-          title: ytText.title,
-          description: ytText.description,
-          tags,
-          categoryId: youtubeCategoryId,
-          privacyStatus: youtubePrivacy,
-          madeForKids,
-          containsSyntheticMedia: isAiGenerated,
-          publishAt: effectiveNativeSchedule,
-        });
+        results.youtube = await runWithRetry(() =>
+          youtube.uploadVideo({
+            filePath,
+            mimeType,
+            title: ytText.title,
+            description: ytText.description,
+            tags,
+            categoryId: youtubeCategoryId,
+            privacyStatus: youtubePrivacy,
+            madeForKids,
+            containsSyntheticMedia: isAiGenerated,
+            publishAt: effectiveNativeSchedule,
+          })
+        );
       } else if (platform === 'facebook') {
         const fbText = formatCaptionForPlatform(title, description, 'facebook');
-        results.facebook = await meta.uploadFacebookVideo({
-          filePath,
-          title: fbText.title,
-          description: fbText.description,
-          scheduledPublishTime: effectiveNativeSchedule,
-        });
+        results.facebook = await runWithRetry(() =>
+          meta.uploadFacebookVideo({
+            filePath,
+            title: fbText.title,
+            description: fbText.description,
+            scheduledPublishTime: effectiveNativeSchedule,
+          })
+        );
       } else if (platform === 'instagram') {
         const igText = formatCaptionForPlatform(title, description, 'instagram');
-        results.instagram = await meta.uploadInstagramReels({
-          filePath,
-          caption: [igText.title, igText.description].filter(Boolean).join('\n\n'),
-        });
+        results.instagram = await runWithRetry(() =>
+          meta.uploadInstagramReels({
+            filePath,
+            caption: [igText.title, igText.description].filter(Boolean).join('\n\n'),
+          })
+        );
       } else if (platform === 'tiktok') {
         const ttText = formatCaptionForPlatform(title, description, 'tiktok');
-        results.tiktok = await tiktok.uploadVideo({
-          filePath,
-          title: [ttText.title, ttText.description].filter(Boolean).join('\n\n').slice(0, 2200),
-          privacyLevel: tiktokPrivacy,
-          postMode: tiktokPostMode,
-          disableComment: tiktokDisableComment,
-          disableDuet: tiktokDisableDuet,
-          disableStitch: tiktokDisableStitch,
-          brandContentToggle: tiktokBrandContent,
-          brandOrganicToggle: tiktokBrandOrganic,
-          isAigc: isAiGenerated,
-        });
+        results.tiktok = await runWithRetry(() =>
+          tiktok.uploadVideo({
+            filePath,
+            title: [ttText.title, ttText.description].filter(Boolean).join('\n\n').slice(0, 2200),
+            privacyLevel: tiktokPrivacy,
+            postMode: tiktokPostMode,
+            disableComment: tiktokDisableComment,
+            disableDuet: tiktokDisableDuet,
+            disableStitch: tiktokDisableStitch,
+            brandContentToggle: tiktokBrandContent,
+            brandOrganicToggle: tiktokBrandOrganic,
+            isAigc: isAiGenerated,
+          })
+        );
       }
     } catch (err) {
       const apiErr =
@@ -171,9 +208,7 @@ async function executeUploadJob(job) {
         error: apiErr,
       };
     }
-  });
-
-  await Promise.all(tasks);
+  }
 
   const historyItem = storage.addHistoryEntry({
     filename: job.originalName || path.basename(filePath),
