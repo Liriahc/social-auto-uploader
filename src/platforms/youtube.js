@@ -8,10 +8,10 @@ const YOUTUBE_API_BASE = 'https://www.googleapis.com/youtube/v3';
 const YOUTUBE_UPLOAD_URL = 'https://www.googleapis.com/upload/youtube/v3/videos';
 
 function getConfig() {
-  const baseUrl = (process.env.BASE_URL || 'http://localhost:3000').replace(/\/$/, '');
+  const baseUrl = (process.env.BASE_URL || (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : 'http://localhost:3000')).trim().replace(/\/$/, '');
   return {
-    clientId: process.env.YOUTUBE_CLIENT_ID || '',
-    clientSecret: process.env.YOUTUBE_CLIENT_SECRET || '',
+    clientId: (process.env.YOUTUBE_CLIENT_ID || '').trim(),
+    clientSecret: (process.env.YOUTUBE_CLIENT_SECRET || '').trim(),
     redirectUri: `${baseUrl}/auth/youtube/callback`,
   };
 }

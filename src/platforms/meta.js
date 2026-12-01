@@ -4,11 +4,11 @@ const FormData = require('form-data');
 const { getPlatformToken, savePlatformToken } = require('../storage');
 
 function getConfig() {
-  const baseUrl = (process.env.BASE_URL || 'http://localhost:3000').replace(/\/$/, '');
-  const graphVersion = process.env.META_GRAPH_VERSION || 'v21.0';
+  const baseUrl = (process.env.BASE_URL || (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : 'http://localhost:3000')).trim().replace(/\/$/, '');
+  const graphVersion = (process.env.META_GRAPH_VERSION || 'v21.0').trim();
   return {
-    appId: process.env.META_APP_ID || '',
-    appSecret: process.env.META_APP_SECRET || '',
+    appId: (process.env.META_APP_ID || '').trim(),
+    appSecret: (process.env.META_APP_SECRET || '').trim(),
     graphVersion,
     graphBase: `https://graph.facebook.com/${graphVersion}`,
     graphVideoBase: `https://graph-video.facebook.com/${graphVersion}`,

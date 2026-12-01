@@ -10,12 +10,12 @@ const TIKTOK_API_BASE = 'https://open.tiktokapis.com/v2';
 const pkceStore = new Map();
 
 function getConfig() {
-  const baseUrl = (process.env.BASE_URL || 'http://localhost:3000').replace(/\/$/, '');
+  const baseUrl = (process.env.BASE_URL || (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : 'http://localhost:3000')).trim().replace(/\/$/, '');
   return {
-    clientKey: process.env.TIKTOK_CLIENT_KEY || '',
-    clientSecret: process.env.TIKTOK_CLIENT_SECRET || '',
+    clientKey: (process.env.TIKTOK_CLIENT_KEY || '').trim(),
+    clientSecret: (process.env.TIKTOK_CLIENT_SECRET || '').trim(),
     redirectUri: `${baseUrl}/auth/tiktok/callback`,
-    sandboxMode: String(process.env.TIKTOK_SANDBOX_MODE || 'true').toLowerCase() === 'true',
+    sandboxMode: String(process.env.TIKTOK_SANDBOX_MODE || 'true').trim().toLowerCase() === 'true',
   };
 }
 
