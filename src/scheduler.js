@@ -94,6 +94,7 @@ async function executeUploadJob(job) {
     youtubeCategoryId = '22',
     youtubePrivacy = 'private',
     youtubePublishAt = null,
+    nativeScheduleAt = null,
     madeForKids = false,
     tiktokPrivacy = 'SELF_ONLY',
     tiktokPostMode = 'direct',
@@ -107,6 +108,11 @@ async function executeUploadJob(job) {
   if (!fs.existsSync(filePath)) {
     throw new Error('File video antrean tidak ditemukan di disk.');
   }
+
+  const effectiveNativeSchedule =
+    nativeScheduleAt && new Date(nativeScheduleAt).getTime() > Date.now() + 60000
+      ? nativeScheduleAt
+      : youtubePublishAt || null;
 
   const tasks = targets.map(async (platform) => {
     try {
@@ -122,7 +128,7 @@ async function executeUploadJob(job) {
           privacyStatus: youtubePrivacy,
           madeForKids,
           containsSyntheticMedia: isAiGenerated,
-          publishAt: youtubePublishAt || null,
+          publishAt: effectiveNativeSchedule,
         });
       } else if (platform === 'facebook') {
         const fbText = formatCaptionForPlatform(title, description, 'facebook');
@@ -130,6 +136,7 @@ async function executeUploadJob(job) {
           filePath,
           title: fbText.title,
           description: fbText.description,
+          scheduledPublishTime: effectiveNativeSchedule,
         });
       } else if (platform === 'instagram') {
         const igText = formatCaptionForPlatform(title, description, 'instagram');
@@ -182,30 +189,34 @@ async function executeUploadJob(job) {
 }
 
 /**
- * Memasukkan video ke antrean (untuk jadwal tayang atau batch upload bertahap).
+ * Memasukkan video ke antrean (untuk Native Schedule langsung atau jadwal lokal IG/TikTok).
  */
-function enqueueJob(tempFilePath, jobData) {
+function enqueueJob(tempFilePath, jobData, { moveFile = true } = {}) {
   ensureDirs();
   const id = `q_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-  const ext = path.extname(jobData.originalName || '') || '.mp4';
-  const storedPath = path.join(QUEUE_FILES_DIR, `${id}${ext}`);
-  fs.renameSync(tempFilePath, storedPath);
+  let storedPath = tempFilePath;
+  if (moveFile) {
+    const ext = path.extname(jobData.originalName || '') || '.mp4';
+    storedPath = path.join(QUEUE_FILES_DIR, `${id}${ext}`);
+    fs.renameSync(tempFilePath, storedPath);
+  }
 
   const item = {
     id,
     status: 'pending', // pending | uploading | done | failed
     createdAt: new Date().toISOString(),
     scheduledAt: jobData.scheduledAt || new Date().toISOString(),
+    executeAt: jobData.executeAt || jobData.scheduledAt || new Date().toISOString(),
     filePath: storedPath,
     ...jobData,
   };
 
   const queue = readQueue();
   queue.push(item);
-  // Urutkan berdasarkan jadwal tayang paling awal
-  queue.sort((a, b) => new Date(a.scheduledAt) - new Date(b.scheduledAt));
+  // Urutkan berdasarkan waktu eksekusi paling awal
+  queue.sort((a, b) => new Date(a.executeAt || a.scheduledAt) - new Date(b.executeAt || b.scheduledAt));
   writeQueue(queue);
-  return sanitizeQueueItem(item);
+  return { sanitized: sanitizeQueueItem(item), storedPath };
 }
 
 function sanitizeQueueItem(item) {
@@ -217,6 +228,14 @@ function getQueue() {
   return readQueue().map(sanitizeQueueItem);
 }
 
+function cleanupFileIfUnused(filePath, remainingQueue) {
+  if (!filePath || !fs.existsSync(filePath)) return;
+  const stillReferenced = remainingQueue.some((q) => q.filePath === filePath);
+  if (!stillReferenced) {
+    fs.unlink(filePath, () => {});
+  }
+}
+
 function cancelJob(id) {
   const queue = readQueue();
   const idx = queue.findIndex((q) => q.id === id);
@@ -225,11 +244,9 @@ function cancelJob(id) {
   if (item.status === 'uploading') {
     throw new Error('Job sedang dalam proses upload, tidak dapat dibatalkan.');
   }
-  if (item.filePath && fs.existsSync(item.filePath)) {
-    fs.unlink(item.filePath, () => {});
-  }
   queue.splice(idx, 1);
   writeQueue(queue);
+  cleanupFileIfUnused(item.filePath, queue);
   return true;
 }
 
@@ -244,12 +261,9 @@ async function processJobById(id) {
 
   try {
     const historyItem = await executeUploadJob(item);
-    // Hapus file dan keluarkan dari antrean setelah selesai (hasil masuk riwayat)
-    if (item.filePath && fs.existsSync(item.filePath)) {
-      fs.unlink(item.filePath, () => {});
-    }
     const updated = readQueue().filter((q) => q.id !== id);
     writeQueue(updated);
+    cleanupFileIfUnused(item.filePath, updated);
     return historyItem;
   } catch (err) {
     const updated = readQueue();
@@ -269,9 +283,11 @@ async function tickScheduler() {
   try {
     const now = Date.now();
     const queue = readQueue();
-    const due = queue.find((q) => q.status === 'pending' && new Date(q.scheduledAt).getTime() <= now);
+    const due = queue.find(
+      (q) => q.status === 'pending' && new Date(q.executeAt || q.scheduledAt).getTime() <= now
+    );
     if (due) {
-      console.log(`[Scheduler] Menjalankan antrean ${due.id} ("${due.title}")...`);
+      console.log(`[Scheduler] Menjalankan antrean ${due.id} ("${due.title}") -> [${(due.targets || []).join(', ')}]...`);
       await processJobById(due.id);
     }
   } catch (err) {
@@ -283,10 +299,9 @@ async function tickScheduler() {
 
 function startScheduler() {
   if (schedulerTimer) return;
-  // Cek antrean setiap 15 detik
-  schedulerTimer = setInterval(tickScheduler, 15000);
-  // Jalankan sekali 3 detik setelah boot
-  setTimeout(tickScheduler, 3000);
+  // Cek antrean setiap 5 detik agar Native Schedule langsung mulai berjalan
+  schedulerTimer = setInterval(tickScheduler, 5000);
+  setTimeout(tickScheduler, 2000);
 }
 
 module.exports = {

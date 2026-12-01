@@ -646,7 +646,8 @@ app.post('/api/upload', upload.array('videos', 30), async (req, res) => {
       ? 30 * 1000
       : 0;
 
-  const queuedJobs = files.map((file, idx) => {
+  const queuedJobs = [];
+  files.forEach((file, idx) => {
     const metaItem = itemsMeta[idx] || {};
     const cleanName = file.originalname.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ');
     const title =
@@ -660,15 +661,64 @@ app.post('/api/upload', upload.array('videos', 30), async (req, res) => {
       ? new Date(metaItem.scheduledAt).toISOString()
       : new Date(startTimeMs + idx * effectiveIntervalMs).toISOString();
 
-    return scheduler.enqueueJob(file.path, {
-      originalName: file.originalname,
-      sizeBytes: file.size,
-      mimeType: file.mimetype || 'video/mp4',
-      title,
-      description,
-      scheduledAt: itemScheduledAt,
-      ...resolveItemOpts(metaItem),
-    });
+    const resolvedOpts = resolveItemOpts(metaItem);
+    const isFutureSchedule =
+      scheduleMode === 'schedule' && new Date(itemScheduledAt).getTime() > Date.now() + 60000;
+
+    // Pisahkan platform yang mendukung Native Cloud Schedule (YouTube & Facebook)
+    // agar LANGSUNG di-upload sekarang ke server YT & FB sebagai "Dijadwalkan" (laptop boleh mati!)
+    const nativeTargets = isFutureSchedule
+      ? targets.filter((p) => p === 'youtube' || p === 'facebook')
+      : [];
+    const localTargets = isFutureSchedule
+      ? targets.filter((p) => p !== 'youtube' && p !== 'facebook')
+      : targets;
+
+    let sharedStoredPath = file.path;
+    let moved = false;
+
+    if (nativeTargets.length > 0) {
+      const { sanitized, storedPath } = scheduler.enqueueJob(
+        sharedStoredPath,
+        {
+          originalName: file.originalname,
+          sizeBytes: file.size,
+          mimeType: file.mimetype || 'video/mp4',
+          title,
+          description,
+          scheduledAt: itemScheduledAt,
+          executeAt: new Date(Date.now() + idx * 3000).toISOString(), // Langsung upload sekarang!
+          nativeScheduleAt: itemScheduledAt,
+          ...resolvedOpts,
+          targets: nativeTargets,
+        },
+        { moveFile: !moved }
+      );
+      sharedStoredPath = storedPath;
+      moved = true;
+      queuedJobs.push(sanitized);
+    }
+
+    if (localTargets.length > 0) {
+      const { sanitized, storedPath } = scheduler.enqueueJob(
+        sharedStoredPath,
+        {
+          originalName: file.originalname,
+          sizeBytes: file.size,
+          mimeType: file.mimetype || 'video/mp4',
+          title,
+          description,
+          scheduledAt: itemScheduledAt,
+          executeAt: itemScheduledAt,
+          ...resolvedOpts,
+          targets: localTargets,
+        },
+        { moveFile: !moved }
+      );
+      sharedStoredPath = storedPath;
+      moved = true;
+      queuedJobs.push(sanitized);
+    }
   });
 
   res.json({

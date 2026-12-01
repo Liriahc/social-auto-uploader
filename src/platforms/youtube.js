@@ -188,6 +188,8 @@ async function uploadVideo({
     videoId,
     url: videoId ? `https://youtube.com/watch?v=${videoId}` : null,
     privacyStatus: metadata.status.privacyStatus,
+    scheduledAt: publishAt ? new Date(publishAt).toISOString() : null,
+    note: publishAt ? `Terjadwal di YouTube Studio (${new Date(publishAt).toLocaleString('id-ID')})` : undefined,
   };
 }
 

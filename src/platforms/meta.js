@@ -126,8 +126,9 @@ function getSelectedPage(type = 'facebook') {
 
 /**
  * Upload Video ke Facebook Page via Graph Video API resmi.
+ * Mendukung Native Schedule (`scheduledPublishTime` minimal 10 menit s/d 30 hari ke depan).
  */
-async function uploadFacebookVideo({ filePath, title = '', description = '' }) {
+async function uploadFacebookVideo({ filePath, title = '', description = '', scheduledPublishTime = null }) {
   const cfg = getConfig();
   const page = getSelectedPage('facebook');
 
@@ -135,6 +136,19 @@ async function uploadFacebookVideo({ filePath, title = '', description = '' }) {
   form.append('access_token', page.accessToken);
   if (title) form.append('title', title);
   if (description) form.append('description', description);
+
+  let isScheduled = false;
+  if (scheduledPublishTime) {
+    const unixSec = Math.floor(new Date(scheduledPublishTime).getTime() / 1000);
+    const nowSec = Math.floor(Date.now() / 1000);
+    // Aturan Meta: scheduled_publish_time wajib antara 10 menit s/d 30 hari dari sekarang
+    if (unixSec >= nowSec + 620 && unixSec <= nowSec + 30 * 24 * 3600) {
+      form.append('published', 'false');
+      form.append('scheduled_publish_time', String(unixSec));
+      isScheduled = true;
+    }
+  }
+
   form.append('source', fs.createReadStream(filePath));
 
   const res = await axios.post(`${cfg.graphVideoBase}/${page.id}/videos`, form, {
@@ -149,7 +163,10 @@ async function uploadFacebookVideo({ filePath, title = '', description = '' }) {
     success: true,
     pageName: page.name,
     videoId,
+    scheduled: isScheduled,
+    scheduledAt: isScheduled ? new Date(scheduledPublishTime).toISOString() : null,
     url: videoId ? `https://www.facebook.com/${page.id}/videos/${videoId}` : null,
+    note: isScheduled ? `Terjadwal di Facebook (${new Date(scheduledPublishTime).toLocaleString('id-ID')})` : undefined,
   };
 }
 
