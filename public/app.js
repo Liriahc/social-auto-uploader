@@ -351,10 +351,21 @@ function renderBatchFiles() {
 
 // Parser CSV / TSV (mendukung koma ',', titik koma ';' Excel Indonesia, dan Tab '\t' Google Sheets)
 function parseDelimitedTable(rawText) {
-  const text = rawText.replace(/^\uFEFF/, '').trim();
+  const cleanedLines = rawText
+    .replace(/^\uFEFF/, '')
+    .split(/\r?\n/)
+    .filter((line) => {
+      const t = line.trim();
+      if (!t) return false;
+      if (/^sep=[,;\t]$/i.test(t)) return false;
+      if (t.startsWith('#') || t.startsWith('"#')) return false;
+      return true;
+    });
+
+  const text = cleanedLines.join('\n').trim();
   if (!text) return [];
 
-  const firstLine = text.split(/\r?\n/)[0] || '';
+  const firstLine = cleanedLines[0] || '';
   let delimiter = ',';
   if (firstLine.includes('\t')) delimiter = '\t';
   else if (firstLine.split(';').length > firstLine.split(',').length) delimiter = ';';
@@ -486,17 +497,35 @@ function applySpreadsheetText(rawText) {
 }
 
 document.getElementById('btnDownloadCsv').addEventListener('click', () => {
-  const header = 'filename,title,description,tags,scheduled_at,is_ai';
+  const guideLines = [
+    'sep=,',
+    '"# =========================================================================="',
+    '"# PANDUAN PENGISIAN TEMPLATE BATCH UPLOAD (SOCIAL AUTO UPLOADER)"',
+    '"# =========================================================================="',
+    '"# 1. Baris yang diawali tanda # adalah PANDUAN dan otomatis diabaikan saat Import."',
+    '"# 2. filename     : Nama file video persis (contoh: video1.mp4). Boleh dikosongkan jika urutannya sama."',
+    '"# 3. title        : Judul video (maks 100 karakter untuk YouTube)."',
+    '"# 4. description  : Deskripsi / caption lengkap beserta hashtag."',
+    '"# 5. tags         : Tag YouTube pisahkan dengan koma (contoh: shorts, fakta unik, edukasi)."',
+    '"# 6. scheduled_at : Jadwal tayang format YYYY-MM-DD HH:MM (contoh: 2026-12-05 18:00). Kosongkan jika pakai interval otomatis."',
+    '"# 7. is_ai        : Isi true jika video dibuat dengan AI (AIGC), atau false jika bukan."',
+    '"# =========================================================================="',
+    '',
+    'filename,title,description,tags,scheduled_at,is_ai',
+  ];
+
   const rows = selectedFiles.length
     ? selectedFiles.map((f, i) => {
         const clean = f.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ');
-        return `"${f.name}","${clean} #Shorts","Deskripsi video #${i + 1} #shorts","shorts,edukasi","",false`;
+        return `"${f.name}","${clean} #Shorts","Tulis deskripsi video #${i + 1} di sini... #shorts #edukasi","shorts, edukasi, fakta unik","",false`;
       })
     : [
-        '"video1.mp4","Judul Video 1 #Shorts","Deskripsi singkat video 1 #shorts","shorts,fakta","2026-12-05 18:00",true',
-        '"video2.mp4","Judul Video 2 #Shorts","Deskripsi singkat video 2 #shorts","shorts,edukasi","2026-12-06 18:00",true',
+        '"video1.mp4","Contoh Judul Video 1 #Shorts","Deskripsi lengkap video 1 beserta hashtag #shorts #fakta","shorts, fakta unik, edukasi","2026-12-05 18:00",true',
+        '"video2.mp4","Contoh Judul Video 2 #Shorts","Deskripsi lengkap video 2 beserta hashtag #shorts #tips","shorts, tips, tutorial","2026-12-06 18:00",false',
       ];
-  const csv = [header, ...rows].join('\r\n');
+
+  // Tambahkan UTF-8 BOM (\uFEFF) agar Excel membaca karakter & pemisah kolom dengan rapi
+  const csv = '\uFEFF' + [...guideLines, ...rows].join('\r\n');
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
