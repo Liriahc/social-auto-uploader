@@ -29,6 +29,7 @@ function getAuthUrl(state) {
     'pages_manage_posts',
     'instagram_basic',
     'instagram_content_publish',
+    'business_management',
   ].join(',');
 
   const params = new URLSearchParams({
@@ -36,6 +37,7 @@ function getAuthUrl(state) {
     redirect_uri: cfg.redirectUri,
     scope: scopes,
     response_type: 'code',
+    auth_type: 'rerequest',
     state,
   });
   return `https://www.facebook.com/${cfg.graphVersion}/dialog/oauth?${params.toString()}`;
