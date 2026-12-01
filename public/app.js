@@ -326,7 +326,7 @@ function renderBatchFiles() {
           <div>
             <small>#${i + 1} · ${file.name} (${(file.size / 1024 / 1024).toFixed(1)} MB)</small>
             <input type="text" class="batch-title-input" data-index="${i}" value="${autoTitle.replace(/"/g, '&quot;')}" placeholder="Judul video #${i + 1}" maxlength="100" />
-            <input type="text" class="batch-desc-input" data-index="${i}" value="${descVal.replace(/"/g, '&quot;')}" placeholder="Deskripsi / caption khusus video #${i + 1} (opsional)" />
+            <textarea rows="2" class="batch-desc-input" data-index="${i}" placeholder="Deskripsi / caption khusus video #${i + 1} (opsional, mendukung Enter / baris baru)">${descVal.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</textarea>
             ${extras.length ? `<div class="batch-meta-preview">${extras.join(' · ')}</div>` : ''}
           </div>
           <span class="status-pill">#${i + 1}</span>
@@ -453,7 +453,7 @@ function applySpreadsheetText(rawText) {
     return {
       filename: iFile >= 0 ? (r[iFile] || '').trim() : '',
       title: iTitle >= 0 ? (r[iTitle] || '').trim() : '',
-      description: iDesc >= 0 ? (r[iDesc] || '').trim() : '',
+      description: iDesc >= 0 ? (r[iDesc] || '').replace(/\\n/g, '\n').trim() : '',
       tags: tagsArr,
       scheduledAt: iSched >= 0 ? (r[iSched] || '').trim() : '',
       isAiGenerated: isAi,

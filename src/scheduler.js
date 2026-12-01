@@ -92,7 +92,7 @@ async function executeUploadJob(job) {
       } else if (platform === 'tiktok') {
         results.tiktok = await tiktok.uploadVideo({
           filePath,
-          title: [title, description].filter(Boolean).join(' ').slice(0, 2200),
+          title: [title, description].filter(Boolean).join('\n\n').slice(0, 2200),
           privacyLevel: tiktokPrivacy,
           postMode: tiktokPostMode,
           disableComment: tiktokDisableComment,
