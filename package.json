@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "description": "Software auto-upload video ke YouTube, Facebook, Instagram, dan TikTok melalui Official API resmi (siap untuk App Review).",
   "main": "src/server.js",
+  "license": "MIT",
   "scripts": {
     "start": "node src/server.js"
   },

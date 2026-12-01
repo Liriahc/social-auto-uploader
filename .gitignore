@@ -3,3 +3,5 @@ node_modules/
 data/
 uploads/
 *.log
+*.mp4
+app-icon-1024.png
