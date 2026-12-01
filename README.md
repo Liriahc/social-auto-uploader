@@ -4,7 +4,10 @@
 ![Node.js](https://img.shields.io/badge/Node.js-18%2B-339933?logo=node.js&logoColor=white)
 ![Platforms](https://img.shields.io/badge/Platforms-YouTube%20%7C%20Facebook%20%7C%20Instagram%20%7C%20TikTok-ff4d6d)
 
-> **Language / Bahasa:** [English](#english) · [Bahasa Indonesia](#bahasa-indonesia)
+> **Language / Bahasa:** [🇬🇧 English](#english) · [🇮🇩 Bahasa Indonesia](#bahasa-indonesia) · [📸 Visual Setup Guide](#visual-setup-guide) · [👥 Contributors](#contributors)
+
+### 🖥️ Web Dashboard Preview
+![Social Auto Uploader Dashboard](./docs/images/01-dashboard.png)
 
 ---
 
@@ -46,9 +49,7 @@ No need to build a multi-platform uploader from scratch — simply clone or depl
 3. **Create & Enter Your Own Official API Keys**
    - This repository **does not include any pre-configured API keys**. Every user must create their own developer apps on **Google Cloud Console (YouTube)**, **Meta for Developers (FB & IG)**, and **TikTok for Developers**.
    - Click **⚙ Pengaturan API Key** in the top bar (or edit `.env`) to enter your keys.
-   - Follow the step-by-step setup & App Review guide in [PANDUAN_API_KEY.md](./PANDUAN_API_KEY.md).
-4. **Optional Online Deployment (for App Review HTTPS URLs)**
-   - Deploy to **Vercel** (zero-config via `vercel.json`) or **Render.com** (`render.yaml`) to get public HTTPS URLs for `/privacy`, `/terms`, `/data-deletion`, and OAuth callbacks.
+   - See the visual walkthrough below or the detailed guide in [PANDUAN_API_KEY.md](./PANDUAN_API_KEY.md).
 
 ### ⚠️ Disclaimer & License
 - This project is **100% free and open-source** under the [MIT License](./LICENSE).
@@ -90,9 +91,52 @@ Anda tidak perlu membuat software dari nol — cukup clone atau deploy repositor
 3. **Buat & Masukkan API Key Resmi Milik Anda Sendiri**
    - Repository ini **tidak menyertakan API Key bawaan**. Setiap pengguna wajib membuat API Key sendiri di **Google Cloud Console (YouTube)**, **Meta for Developers (FB & IG)**, dan **TikTok for Developers**.
    - Klik **⚙ Pengaturan API Key** di pojok kanan atas dashboard (atau edit file `.env`) untuk memasukkan kredensial Anda.
-   - Panduan lengkap cara daftar API Key & lolos App Review tersedia di [PANDUAN_API_KEY.md](./PANDUAN_API_KEY.md).
+   - Lihat panduan visual di bawah atau panduan lengkap di [PANDUAN_API_KEY.md](./PANDUAN_API_KEY.md).
 
 ### ⚠️ Penafian (Disclaimer) & Lisensi
 - Software ini **100% gratis dan open-source** di bawah [Lisensi MIT](./LICENSE).
 - Perangkat lunak disediakan **"SEBAGAIMANA ADANYA" (*AS IS*)** tanpa jaminan dalam bentuk apa pun.
 - **Pembuat (`Liriahc`) TIDAK bertanggung jawab** atas segala bentuk penyalahgunaan, spam, pelanggaran hak cipta, penyalahgunaan kuota API, pemblokiran/banned akun, maupun pelanggaran Syarat & Ketentuan YouTube, Meta (Facebook/Instagram), dan TikTok. Pengguna bertanggung jawab penuh atas seluruh konten dan kepatuhan terhadap aturan masing-masing platform.
+
+---
+
+<a id="visual-setup-guide"></a>
+## 📸 Visual Setup Guide / Panduan Visual
+
+### 1. Deploy Online Gratis ke Vercel (Untuk URL HTTPS App Review)
+Import repo ini di [vercel.com](https://vercel.com) (paket **Hobby / Free**, tanpa kartu kredit, Preset **Express** otomatis terdeteksi):
+
+![Vercel Deploy Setup](./docs/images/03-vercel-deploy.png)
+
+### 2. Pengaturan API Key di Web UI (Lokal)
+Klik **⚙ Pengaturan API Key** di pojok kanan atas untuk mengisi API Key YouTube, Meta, dan TikTok Anda secara langsung tanpa edit `.env` manual:
+
+![API Key Settings Modal](./docs/images/02-settings-modal.png)
+
+### 3. Setup TikTok for Developers (Login Kit + Content Posting API)
+Tambahkan **Login Kit** (isi Redirect URI `https://<domain-anda>/auth/tiktok/callback`) dan **Content Posting API** (aktifkan toggle **Direct Post**), lalu pastikan hanya memilih 3 scope: `user.info.basic`, `video.publish`, `video.upload`:
+
+![TikTok Products Setup](./docs/images/04-tiktok-products.png)
+![TikTok Scopes Setup](./docs/images/05-tiktok-scopes.png)
+
+### 4. Setup Meta for Developers (Facebook Page + Instagram Reels)
+Pada tahap **Tambahkan kasus penggunaan → Pengelolaan konten**, centang **Kelola pesan & konten di Instagram** dan **Kelola segala sesuatu di Halaman Anda**:
+
+![Meta Use Cases Setup](./docs/images/06-meta-usecases.png)
+
+### 5. Setup YouTube Data API v3 (Google Cloud Console)
+Aktifkan **YouTube Data API v3**, tambahkan Gmail channel Anda ke **Test users**, lalu buat **OAuth client ID (Web application)** dengan 2 Redirect URI berikut:
+
+![YouTube OAuth Redirect URIs](./docs/images/07-youtube-oauth.png)
+
+---
+
+<a id="contributors"></a>
+## 👥 Contributors / Kontributor
+
+Proyek ini dikembangkan melalui kolaborasi *human-in-the-loop* antara pembuat proyek dan AI engineering assistant:
+
+| Contributor | Role / Peran | Contribution |
+| :--- | :--- | :---: |
+| **Liriahc** (Project Owner) | Ide & arah produk, spesifikasi fitur (Batch Upload, Scheduler, AI Label, BYOK UI), konfigurasi developer console (TikTok, Meta, Google Cloud), deploy Vercel, pengujian *end-to-end*, dan pengajuan App Review. | **40%** |
+| **Antigravity** (Google DeepMind AI Assistant) | Arsitektur sistem, implementasi full-stack (Node.js/Express, OAuth 2.0 + PKCE, integrasi API YouTube/Meta/TikTok, Auto-Scheduler Queue, Web Dashboard UI), konfigurasi serverless Vercel, dan penulisan dokumentasi. | **60%** |
