@@ -126,38 +126,107 @@ function getSelectedPage(type = 'facebook') {
 
 /**
  * Upload Video ke Facebook Page via Graph Video API resmi.
+ * - File <= 90 MB: single-shot multipart upload.
+ * - File > 90 MB : otomatis pakai Resumable Chunked Upload (start -> transfer -> finish)
+ *   agar tidak pernah kena HTTP 413 Payload Too Large (mendukung hingga 10 GB).
  * Mendukung Native Schedule (`scheduledPublishTime` minimal 10 menit s/d 30 hari ke depan).
  */
 async function uploadFacebookVideo({ filePath, title = '', description = '', scheduledPublishTime = null }) {
   const cfg = getConfig();
   const page = getSelectedPage('facebook');
-
-  const form = new FormData();
-  form.append('access_token', page.accessToken);
-  if (title) form.append('title', title);
-  if (description) form.append('description', description);
+  const fileSize = fs.statSync(filePath).size;
 
   let isScheduled = false;
+  let unixSec = null;
   if (scheduledPublishTime) {
-    const unixSec = Math.floor(new Date(scheduledPublishTime).getTime() / 1000);
+    unixSec = Math.floor(new Date(scheduledPublishTime).getTime() / 1000);
     const nowSec = Math.floor(Date.now() / 1000);
-    // Aturan Meta: scheduled_publish_time wajib antara 10 menit s/d 30 hari dari sekarang
     if (unixSec >= nowSec + 620 && unixSec <= nowSec + 30 * 24 * 3600) {
-      form.append('published', 'false');
-      form.append('scheduled_publish_time', String(unixSec));
       isScheduled = true;
     }
   }
 
-  form.append('source', fs.createReadStream(filePath));
+  let videoId = null;
+  const CHUNK_THRESHOLD = 90 * 1024 * 1024; // 90 MB
 
-  const res = await axios.post(`${cfg.graphVideoBase}/${page.id}/videos`, form, {
-    headers: form.getHeaders(),
-    maxBodyLength: Infinity,
-    maxContentLength: Infinity,
-  });
+  if (fileSize <= CHUNK_THRESHOLD) {
+    const form = new FormData();
+    form.append('access_token', page.accessToken);
+    if (title) form.append('title', title);
+    if (description) form.append('description', description);
+    if (isScheduled) {
+      form.append('published', 'false');
+      form.append('scheduled_publish_time', String(unixSec));
+    }
+    form.append('source', fs.createReadStream(filePath));
 
-  const videoId = res.data?.id;
+    const res = await axios.post(`${cfg.graphVideoBase}/${page.id}/videos`, form, {
+      headers: form.getHeaders(),
+      maxBodyLength: Infinity,
+      maxContentLength: Infinity,
+    });
+    videoId = res.data?.id;
+  } else {
+    // 1. START session
+    const startRes = await axios.post(`${cfg.graphVideoBase}/${page.id}/videos`, null, {
+      params: {
+        upload_phase: 'start',
+        file_size: fileSize,
+        access_token: page.accessToken,
+      },
+    });
+    const uploadSessionId = startRes.data?.upload_session_id;
+    videoId = startRes.data?.video_id;
+    let startOffset = Number(startRes.data?.start_offset || 0);
+    let endOffset = Number(startRes.data?.end_offset || 0);
+
+    if (!uploadSessionId) {
+      throw new Error('Facebook tidak mengembalikan upload_session_id.');
+    }
+
+    // 2. TRANSFER chunks
+    const fd = fs.openSync(filePath, 'r');
+    try {
+      while (startOffset < fileSize) {
+        const chunkLen = Math.min(endOffset - startOffset, fileSize - startOffset);
+        if (chunkLen <= 0) break;
+        const buf = Buffer.alloc(chunkLen);
+        fs.readSync(fd, buf, 0, chunkLen, startOffset);
+
+        const chunkForm = new FormData();
+        chunkForm.append('access_token', page.accessToken);
+        chunkForm.append('upload_phase', 'transfer');
+        chunkForm.append('upload_session_id', uploadSessionId);
+        chunkForm.append('start_offset', String(startOffset));
+        chunkForm.append('video_file_chunk', buf, { filename: 'chunk.mp4', contentType: 'application/octet-stream' });
+
+        const trRes = await axios.post(`${cfg.graphVideoBase}/${page.id}/videos`, chunkForm, {
+          headers: chunkForm.getHeaders(),
+          maxBodyLength: Infinity,
+          maxContentLength: Infinity,
+        });
+        startOffset = Number(trRes.data?.start_offset || fileSize);
+        endOffset = Number(trRes.data?.end_offset || fileSize);
+      }
+    } finally {
+      fs.closeSync(fd);
+    }
+
+    // 3. FINISH & schedule/publish
+    const finishParams = {
+      upload_phase: 'finish',
+      upload_session_id: uploadSessionId,
+      access_token: page.accessToken,
+    };
+    if (title) finishParams.title = title;
+    if (description) finishParams.description = description;
+    if (isScheduled) {
+      finishParams.published = 'false';
+      finishParams.scheduled_publish_time = String(unixSec);
+    }
+    await axios.post(`${cfg.graphVideoBase}/${page.id}/videos`, null, { params: finishParams });
+  }
+
   return {
     platform: 'facebook',
     success: true,
