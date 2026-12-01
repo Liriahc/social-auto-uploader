@@ -124,6 +124,7 @@ async function uploadVideo({
   title,
   description = '',
   tags = [],
+  categoryId = '22',
   privacyStatus = 'private',
   madeForKids = false,
   containsSyntheticMedia = false,
@@ -137,7 +138,7 @@ async function uploadVideo({
       title: (title || 'Untitled Video').slice(0, 100),
       description: description || '',
       tags: Array.isArray(tags) ? tags : [],
-      categoryId: '22', // People & Blogs
+      categoryId: String(categoryId || '22'),
     },
     status: {
       privacyStatus: publishAt ? 'private' : privacyStatus,

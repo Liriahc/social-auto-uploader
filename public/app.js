@@ -319,8 +319,11 @@ function renderBatchFiles() {
       const descVal = m.description || '';
       const extras = [];
       if (m.tags && m.tags.length) extras.push(`Tags: ${m.tags.join(', ')}`);
+      if (m.categoryId) extras.push(`Cat YT: ${m.categoryId}`);
+      if (m.privacy) extras.push(`Privasi: ${m.privacy}`);
       if (m.scheduledAt) extras.push(`Jadwal: ${m.scheduledAt}`);
       if (m.isAiGenerated === true) extras.push('AI: Ya');
+      if (m.madeForKids === true) extras.push('Kids: Ya');
       return `
         <div class="batch-row">
           <div>
@@ -433,9 +436,23 @@ function applySpreadsheetText(rawText) {
   const iFile = colIdx(['filename', 'file', 'nama_file']);
   const iTitle = colIdx(['title', 'judul']);
   const iDesc = colIdx(['description', 'deskripsi', 'caption']);
-  const iTags = colIdx(['tags', 'tag', 'hashtag']);
+  const iTags = colIdx(['tags', 'tag', 'hashtag', 'youtube_tags']);
+  const iCat = colIdx(['category_id', 'category', 'kategori']);
+  const iPriv = colIdx(['privacy', 'privasi']);
   const iSched = colIdx(['scheduled_at', 'schedule', 'jadwal', 'waktu']);
   const iAi = colIdx(['is_ai', 'ai', 'aigc', 'is_aigc']);
+  const iKids = colIdx(['made_for_kids', 'kids']);
+  const iComment = colIdx(['allow_comment', 'comment', 'komentar']);
+  const iDuet = colIdx(['allow_duet', 'duet']);
+  const iStitch = colIdx(['allow_stitch', 'stitch']);
+
+  const parseBool = (idx, row) => {
+    if (idx < 0) return undefined;
+    const v = (row[idx] || '').trim().toLowerCase();
+    if (['true', 'ya', 'yes', '1'].includes(v)) return true;
+    if (['false', 'tidak', 'no', '0'].includes(v)) return false;
+    return undefined;
+  };
 
   const parsedEntries = dataRows.map((r) => {
     const rawTags = iTags >= 0 ? r[iTags] || '' : '';
@@ -443,20 +460,19 @@ function applySpreadsheetText(rawText) {
       .split(/[,;|]/)
       .map((t) => t.trim())
       .filter(Boolean);
-    const rawAi = iAi >= 0 ? (r[iAi] || '').toLowerCase() : '';
-    const isAi =
-      rawAi === 'true' || rawAi === 'ya' || rawAi === 'yes' || rawAi === '1'
-        ? true
-        : rawAi === 'false' || rawAi === 'tidak' || rawAi === 'no' || rawAi === '0'
-        ? false
-        : undefined;
     return {
       filename: iFile >= 0 ? (r[iFile] || '').trim() : '',
       title: iTitle >= 0 ? (r[iTitle] || '').trim() : '',
       description: iDesc >= 0 ? (r[iDesc] || '').replace(/\\n/g, '\n').trim() : '',
       tags: tagsArr,
+      categoryId: iCat >= 0 ? (r[iCat] || '').trim() : '',
+      privacy: iPriv >= 0 ? (r[iPriv] || '').trim() : '',
       scheduledAt: iSched >= 0 ? (r[iSched] || '').trim() : '',
-      isAiGenerated: isAi,
+      isAiGenerated: parseBool(iAi, r),
+      madeForKids: parseBool(iKids, r),
+      allowComment: parseBool(iComment, r),
+      allowDuet: parseBool(iDuet, r),
+      allowStitch: parseBool(iStitch, r),
     };
   });
 
@@ -479,8 +495,14 @@ function applySpreadsheetText(rawText) {
         title: match.title || (batchMetaStore[idx]?.title || ''),
         description: match.description || '',
         tags: match.tags || [],
+        categoryId: match.categoryId || '',
+        privacy: match.privacy || '',
         scheduledAt: match.scheduledAt || '',
         isAiGenerated: match.isAiGenerated,
+        madeForKids: match.madeForKids,
+        allowComment: match.allowComment,
+        allowDuet: match.allowDuet,
+        allowStitch: match.allowStitch,
       };
       matchedCount++;
     }
@@ -499,29 +521,37 @@ function applySpreadsheetText(rawText) {
 document.getElementById('btnDownloadCsv').addEventListener('click', () => {
   const guideLines = [
     'sep=,',
-    '"# =========================================================================="',
-    '"# PANDUAN PENGISIAN TEMPLATE BATCH UPLOAD (SOCIAL AUTO UPLOADER)"',
-    '"# =========================================================================="',
-    '"# 1. Baris yang diawali tanda # adalah PANDUAN dan otomatis diabaikan saat Import."',
-    '"# 2. filename     : Nama file video persis (contoh: video1.mp4). Boleh dikosongkan jika urutannya sama."',
-    '"# 3. title        : Judul video (maks 100 karakter untuk YouTube)."',
-    '"# 4. description  : Deskripsi / caption lengkap beserta hashtag."',
-    '"# 5. tags         : Tag YouTube pisahkan dengan koma (contoh: shorts, fakta unik, edukasi)."',
-    '"# 6. scheduled_at : Jadwal tayang format YYYY-MM-DD HH:MM (contoh: 2026-12-05 18:00). Kosongkan jika pakai interval otomatis."',
-    '"# 7. is_ai        : Isi true jika video dibuat dengan AI (AIGC), atau false jika bukan."',
-    '"# =========================================================================="',
+    '"# =================================================================================="',
+    '"# PANDUAN PENGISIAN TEMPLATE BATCH UPLOAD + ADVANCED (SOCIAL AUTO UPLOADER)"',
+    '"# =================================================================================="',
+    '"# Baris yang diawali tanda # adalah PANDUAN dan otomatis diabaikan saat Import."',
+    '"# --- KOLOM UTAMA ---"',
+    '"# 1. filename      : Nama file video persis (contoh: video1.mp4). Boleh kosong jika urutan sama."',
+    '"# 2. title         : Judul video (maks 100 karakter untuk YouTube)."',
+    '"# 3. description   : Deskripsi/caption (pakai Alt+Enter di Excel atau tulis \\n untuk baris baru)."',
+    '"# 4. tags          : Tag/Keyword YouTube pisahkan koma (contoh: shorts, fakta unik, edukasi)."',
+    '"# 5. scheduled_at  : Jadwal tayang YYYY-MM-DD HH:MM (contoh: 2026-12-05 18:00). Kosongkan = ikut interval."',
+    '"# --- KOLOM ADVANCED (OPSIONAL, KOSONGKAN UNTUK IKUT SETTING FORM) ---"',
+    '"# 6. category_id   : Kategori YouTube -> 22=People&Blogs | 27=Education | 28=Science&Tech | 24=Entertainment | 1=Film&Animation"',
+    '"# 7. privacy       : YouTube (public / unlisted / private) | TikTok (PUBLIC_TO_EVERYONE / SELF_ONLY / MUTUAL_FOLLOW_FRIENDS)"',
+    '"# 8. is_ai         : Label Konten AI / AIGC (true / false) -> kirim ke TikTok & YouTube."',
+    '"# 9. made_for_kids : Video khusus anak-anak YouTube (true / false)."',
+    '"# 10. allow_comment: Izinkan komentar TikTok (true / false)."',
+    '"# 11. allow_duet   : Izinkan duet TikTok (true / false)."',
+    '"# 12. allow_stitch : Izinkan stitch TikTok (true / false)."',
+    '"# =================================================================================="',
     '',
-    'filename,title,description,tags,scheduled_at,is_ai',
+    'filename,title,description,tags,scheduled_at,category_id,privacy,is_ai,made_for_kids,allow_comment,allow_duet,allow_stitch',
   ];
 
   const rows = selectedFiles.length
     ? selectedFiles.map((f, i) => {
         const clean = f.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ');
-        return `"${f.name}","${clean} #Shorts","Tulis deskripsi video #${i + 1} di sini... #shorts #edukasi","shorts, edukasi, fakta unik","",false`;
+        return `"${f.name}","${clean} #Shorts","Paragraf 1 deskripsi video #${i + 1}.\\n\\n#shorts #edukasi #faktaunik","shorts, edukasi, fakta unik","",27,public,true,false,true,true,true`;
       })
     : [
-        '"video1.mp4","Contoh Judul Video 1 #Shorts","Deskripsi lengkap video 1 beserta hashtag #shorts #fakta","shorts, fakta unik, edukasi","2026-12-05 18:00",true',
-        '"video2.mp4","Contoh Judul Video 2 #Shorts","Deskripsi lengkap video 2 beserta hashtag #shorts #tips","shorts, tips, tutorial","2026-12-06 18:00",false',
+        '"video1.mp4","Contoh Judul Video 1 #Shorts","Paragraf 1 deskripsi video 1.\\n\\n#shorts #fakta #edukasi","shorts, fakta unik, edukasi","2026-12-05 18:00",27,public,true,false,true,true,true',
+        '"video2.mp4","Contoh Judul Video 2 #Shorts","Paragraf 1 deskripsi video 2.\\n\\n#shorts #sains #teknologi","shorts, sains, teknologi","2026-12-06 18:00",28,public,true,false,true,true,true',
       ];
 
   // Tambahkan UTF-8 BOM (\uFEFF) agar Excel membaca karakter & pemisah kolom dengan rapi
@@ -607,8 +637,14 @@ document.getElementById('uploadForm').addEventListener('submit', async (e) => {
       title: (titleInputs[idx]?.value || stored.title || '').trim(),
       description: (descInputs[idx]?.value || stored.description || '').trim(),
       tags: stored.tags || [],
+      categoryId: stored.categoryId || '',
+      privacy: stored.privacy || '',
       scheduledAt: stored.scheduledAt || '',
       isAiGenerated: stored.isAiGenerated,
+      madeForKids: stored.madeForKids,
+      allowComment: stored.allowComment,
+      allowDuet: stored.allowDuet,
+      allowStitch: stored.allowStitch,
     };
   });
 

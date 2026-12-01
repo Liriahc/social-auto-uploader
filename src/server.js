@@ -566,14 +566,48 @@ app.post('/api/upload', upload.array('videos', 30), async (req, res) => {
     tiktokBrandOrganic: req.body.tiktokBrandOrganic === 'true',
   };
 
+  // Helper pemetaan override metadata per-video dari spreadsheet
+  function resolveItemOpts(metaItem) {
+    const itemTags = Array.isArray(metaItem.tags) && metaItem.tags.length ? metaItem.tags : tags;
+    const itemAi = typeof metaItem.isAiGenerated === 'boolean' ? metaItem.isAiGenerated : isAiGenerated;
+    const itemKids = typeof metaItem.madeForKids === 'boolean' ? metaItem.madeForKids : commonOpts.madeForKids;
+    const itemCat = metaItem.categoryId ? String(metaItem.categoryId) : '22';
+    const itemYtPrivacy = ['public', 'unlisted', 'private'].includes((metaItem.privacy || '').toLowerCase())
+      ? metaItem.privacy.toLowerCase()
+      : commonOpts.youtubePrivacy;
+    const itemTtPrivacy = ['PUBLIC_TO_EVERYONE', 'MUTUAL_FOLLOW_FRIENDS', 'FOLLOWER_OF_CREATOR', 'SELF_ONLY'].includes(
+      (metaItem.privacy || '').toUpperCase()
+    )
+      ? metaItem.privacy.toUpperCase()
+      : commonOpts.tiktokPrivacy;
+    const itemDisableComment =
+      typeof metaItem.allowComment === 'boolean' ? !metaItem.allowComment : commonOpts.tiktokDisableComment;
+    const itemDisableDuet =
+      typeof metaItem.allowDuet === 'boolean' ? !metaItem.allowDuet : commonOpts.tiktokDisableDuet;
+    const itemDisableStitch =
+      typeof metaItem.allowStitch === 'boolean' ? !metaItem.allowStitch : commonOpts.tiktokDisableStitch;
+
+    return {
+      ...commonOpts,
+      tags: itemTags,
+      isAiGenerated: itemAi,
+      youtubeCategoryId: itemCat,
+      youtubePrivacy: itemYtPrivacy,
+      madeForKids: itemKids,
+      tiktokPrivacy: itemTtPrivacy,
+      tiktokDisableComment: itemDisableComment,
+      tiktokDisableDuet: itemDisableDuet,
+      tiktokDisableStitch: itemDisableStitch,
+    };
+  }
+
   // Kasus 1: Upload langsung 1 video sekarang (tanpa antrean)
   if (files.length === 1 && scheduleMode === 'now') {
     const file = files[0];
     const metaItem = itemsMeta[0] || {};
     const title = metaItem.title || baseTitle || file.originalname.replace(/\.[^.]+$/, '');
-    const description = metaItem.description !== undefined && metaItem.description !== '' ? metaItem.description : baseDescription;
-    const itemTags = Array.isArray(metaItem.tags) && metaItem.tags.length ? metaItem.tags : tags;
-    const itemAi = typeof metaItem.isAiGenerated === 'boolean' ? metaItem.isAiGenerated : isAiGenerated;
+    const description =
+      metaItem.description !== undefined && metaItem.description !== '' ? metaItem.description : baseDescription;
 
     try {
       const historyItem = await scheduler.executeUploadJob({
@@ -583,9 +617,7 @@ app.post('/api/upload', upload.array('videos', 30), async (req, res) => {
         mimeType: file.mimetype || 'video/mp4',
         title,
         description,
-        ...commonOpts,
-        tags: itemTags,
-        isAiGenerated: itemAi,
+        ...resolveItemOpts(metaItem),
       });
       return res.json({ success: true, mode: 'immediate', job: historyItem });
     } catch (err) {
@@ -624,8 +656,6 @@ app.post('/api/upload', upload.array('videos', 30), async (req, res) => {
       metaItem.description !== undefined && metaItem.description !== ''
         ? metaItem.description
         : baseDescription;
-    const itemTags = Array.isArray(metaItem.tags) && metaItem.tags.length ? metaItem.tags : tags;
-    const itemAi = typeof metaItem.isAiGenerated === 'boolean' ? metaItem.isAiGenerated : isAiGenerated;
     const itemScheduledAt = metaItem.scheduledAt
       ? new Date(metaItem.scheduledAt).toISOString()
       : new Date(startTimeMs + idx * effectiveIntervalMs).toISOString();
@@ -637,9 +667,7 @@ app.post('/api/upload', upload.array('videos', 30), async (req, res) => {
       title,
       description,
       scheduledAt: itemScheduledAt,
-      ...commonOpts,
-      tags: itemTags,
-      isAiGenerated: itemAi,
+      ...resolveItemOpts(metaItem),
     });
   });
 
