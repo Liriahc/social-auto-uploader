@@ -1,11 +1,14 @@
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const storage = require('./storage');
 const youtube = require('./platforms/youtube');
 const meta = require('./platforms/meta');
 const tiktok = require('./platforms/tiktok');
 
-const DATA_DIR = path.join(__dirname, '..', 'data');
+const DATA_DIR = process.env.VERCEL
+  ? path.join(os.tmpdir(), 'social-auto-uploader-data')
+  : path.join(__dirname, '..', 'data');
 const QUEUE_FILE = path.join(DATA_DIR, 'queue.json');
 const QUEUE_FILES_DIR = path.join(DATA_DIR, 'queue_files');
 

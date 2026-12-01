@@ -1,6 +1,7 @@
 const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
 const fs = require('fs');
+const os = require('os');
 const crypto = require('crypto');
 const express = require('express');
 const cors = require('cors');
@@ -17,7 +18,12 @@ const PORT = process.env.PORT || 3000;
 const ENV_PATH = path.join(__dirname, '..', '.env');
 
 function getBaseUrl() {
-  return (process.env.BASE_URL || `http://localhost:${PORT}`).replace(/\/$/, '');
+  if (process.env.BASE_URL) return process.env.BASE_URL.replace(/\/$/, '');
+  if (process.env.VERCEL_PROJECT_PRODUCTION_URL) {
+    return `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`;
+  }
+  if (process.env.VERCEL_URL) return `https://${process.env.VERCEL_URL}`;
+  return `http://localhost:${PORT}`;
 }
 function getAppName() {
   return process.env.APP_NAME || 'Social Auto Uploader';
@@ -41,6 +47,13 @@ const EDITABLE_ENV_KEYS = [
 ];
 
 function saveEnvSettings(updates) {
+  if (process.env.VERCEL) {
+    for (const key of EDITABLE_ENV_KEYS) {
+      if (updates[key] === undefined) continue;
+      process.env[key] = String(updates[key]).replace(/[\r\n]/g, '').trim();
+    }
+    return;
+  }
   let content = fs.existsSync(ENV_PATH) ? fs.readFileSync(ENV_PATH, 'utf8') : '';
   const lines = content ? content.split(/\r?\n/) : [];
 
@@ -61,7 +74,9 @@ function saveEnvSettings(updates) {
   fs.writeFileSync(ENV_PATH, lines.join('\n'), 'utf8');
 }
 
-const UPLOADS_DIR = path.join(__dirname, '..', 'uploads');
+const UPLOADS_DIR = process.env.VERCEL
+  ? path.join(os.tmpdir(), 'social-auto-uploader-uploads')
+  : path.join(__dirname, '..', 'uploads');
 if (!fs.existsSync(UPLOADS_DIR)) {
   fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 }
@@ -526,13 +541,17 @@ app.post('/api/upload', upload.array('videos', 30), async (req, res) => {
   });
 });
 
-app.listen(PORT, () => {
-  scheduler.startScheduler();
-  const baseUrl = getBaseUrl();
-  console.log(`\n====================================================`);
-  console.log(` ${getAppName()} berjalan di: ${baseUrl}`);
-  console.log(` Privacy Policy : ${baseUrl}/privacy`);
-  console.log(` Terms of Service: ${baseUrl}/terms`);
-  console.log(` Data Deletion  : ${baseUrl}/data-deletion`);
-  console.log(`====================================================\n`);
-});
+if (require.main === module) {
+  app.listen(PORT, () => {
+    scheduler.startScheduler();
+    const baseUrl = getBaseUrl();
+    console.log(`\n====================================================`);
+    console.log(` ${getAppName()} berjalan di: ${baseUrl}`);
+    console.log(` Privacy Policy : ${baseUrl}/privacy`);
+    console.log(` Terms of Service: ${baseUrl}/terms`);
+    console.log(` Data Deletion  : ${baseUrl}/data-deletion`);
+    console.log(`====================================================\n`);
+  });
+}
+
+module.exports = app;

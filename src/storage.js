@@ -1,7 +1,10 @@
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 
-const DATA_DIR = path.join(__dirname, '..', 'data');
+const DATA_DIR = process.env.VERCEL
+  ? path.join(os.tmpdir(), 'social-auto-uploader-data')
+  : path.join(__dirname, '..', 'data');
 const TOKENS_FILE = path.join(DATA_DIR, 'tokens.json');
 const HISTORY_FILE = path.join(DATA_DIR, 'history.json');
 
