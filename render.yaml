@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: social-auto-uploader
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    envVars:
+      - key: APP_NAME
+        value: social-auto-uploader
+      - key: META_GRAPH_VERSION
+        value: v21.0
+      - key: TIKTOK_SANDBOX_MODE
+        value: "true"

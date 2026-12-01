@@ -1,0 +1,524 @@
+async function fetchJson(url, options) {
+  const res = await fetch(url, options);
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Terjadi kesalahan server');
+  return data;
+}
+
+function showAlert(message, type = 'ok') {
+  const el = document.getElementById('alertBanner');
+  el.textContent = message;
+  el.className = `alert ${type}`;
+  el.classList.remove('hidden');
+}
+
+function renderStatus(status) {
+  document.getElementById('appTitle').textContent = status.appName;
+
+  // --- YouTube ---
+  const yt = status.platforms.youtube;
+  const ytStatus = document.getElementById('ytStatus');
+  const ytAccount = document.getElementById('ytAccount');
+  const ytActions = document.getElementById('ytActions');
+  if (yt.connected) {
+    ytStatus.textContent = 'Terhubung';
+    ytStatus.className = 'status-pill ok';
+    ytAccount.textContent = `Channel: ${yt.account?.title || 'YouTube Channel'}`;
+    ytActions.innerHTML = `<button class="btn btn-danger btn-sm" onclick="disconnect('youtube')">Disconnect</button>`;
+  } else if (yt.configured) {
+    ytStatus.textContent = 'Siap Login';
+    ytStatus.className = 'status-pill warn';
+    ytAccount.textContent = 'API Key terdeteksi. Klik untuk login OAuth.';
+    ytActions.innerHTML = `<a class="btn btn-primary btn-sm" href="/auth/youtube">Hubungkan YouTube</a>`;
+  } else {
+    ytStatus.textContent = 'Belum Diisi';
+    ytStatus.className = 'status-pill';
+    ytAccount.textContent = 'Masukkan YouTube Client ID & Secret terlebih dahulu.';
+    ytActions.innerHTML = `<button class="btn btn-ghost btn-sm" onclick="openSettings()">⚙ Isi API Key</button>`;
+  }
+
+  // --- Meta (FB & IG) ---
+  const meta = status.platforms.meta;
+  const metaStatus = document.getElementById('metaStatus');
+  const metaAccount = document.getElementById('metaAccount');
+  const metaActions = document.getElementById('metaActions');
+  const metaSelectors = document.getElementById('metaSelectors');
+  if (meta.connected) {
+    metaStatus.textContent = 'Terhubung';
+    metaStatus.className = 'status-pill ok';
+    metaAccount.textContent = `${meta.pages.length} Facebook Page ditemukan`;
+    metaActions.innerHTML = `<button class="btn btn-danger btn-sm" onclick="disconnect('meta')">Disconnect</button>`;
+
+    if (meta.pages.length > 0) {
+      metaSelectors.classList.remove('hidden');
+      const fbSelect = document.getElementById('selectFbPage');
+      const igSelect = document.getElementById('selectIgAccount');
+      fbSelect.innerHTML = meta.pages
+        .map((p) => `<option value="${p.id}" ${p.id === meta.selectedPageId ? 'selected' : ''}>${p.name}</option>`)
+        .join('');
+      const igPages = meta.pages.filter((p) => p.instagram);
+      igSelect.innerHTML = igPages.length
+        ? igPages
+            .map(
+              (p) =>
+                `<option value="${p.id}" ${p.id === meta.selectedIgPageId ? 'selected' : ''}>@${p.instagram.username} (${p.name})</option>`
+            )
+            .join('')
+        : `<option value="">Tidak ada IG Business terhubung</option>`;
+    }
+  } else if (meta.configured) {
+    metaSelectors.classList.add('hidden');
+    metaStatus.textContent = 'Siap Login';
+    metaStatus.className = 'status-pill warn';
+    metaAccount.textContent = 'App ID terdeteksi. Klik untuk login Meta.';
+    metaActions.innerHTML = `<a class="btn btn-primary btn-sm" href="/auth/meta">Hubungkan FB &amp; IG</a>`;
+  } else {
+    metaSelectors.classList.add('hidden');
+    metaStatus.textContent = 'Belum Diisi';
+    metaStatus.className = 'status-pill';
+    metaAccount.textContent = 'Masukkan Meta App ID & App Secret terlebih dahulu.';
+    metaActions.innerHTML = `<button class="btn btn-ghost btn-sm" onclick="openSettings()">⚙ Isi API Key</button>`;
+  }
+
+  // --- TikTok ---
+  const tt = status.platforms.tiktok;
+  const ttStatus = document.getElementById('ttStatus');
+  const ttAccount = document.getElementById('ttAccount');
+  const ttActions = document.getElementById('ttActions');
+  if (tt.connected) {
+    ttStatus.textContent = tt.sandboxMode ? 'Terhubung (Sandbox)' : 'Terhubung';
+    ttStatus.className = 'status-pill ok';
+    ttAccount.textContent = `Creator: ${tt.account?.displayName || 'TikTok User'}`;
+    ttActions.innerHTML = `<button class="btn btn-danger btn-sm" onclick="disconnect('tiktok')">Disconnect</button>`;
+    loadTikTokCreatorInfo();
+  } else if (tt.configured) {
+    ttStatus.textContent = 'Siap Login';
+    ttStatus.className = 'status-pill warn';
+    ttAccount.textContent = 'Client Key terdeteksi. Klik untuk login TikTok.';
+    ttActions.innerHTML = `<a class="btn btn-primary btn-sm" href="/auth/tiktok">Hubungkan TikTok</a>`;
+  } else {
+    ttStatus.textContent = 'Belum Diisi';
+    ttStatus.className = 'status-pill';
+    ttAccount.textContent = 'Masukkan TikTok Client Key & Secret terlebih dahulu.';
+    ttActions.innerHTML = `<button class="btn btn-ghost btn-sm" onclick="openSettings()">⚙ Isi API Key</button>`;
+  }
+
+  // --- URL List untuk App Review ---
+  const urlList = document.getElementById('urlList');
+  const entries = [
+    ['Privacy Policy URL', status.urls.privacy],
+    ['Terms of Service URL', status.urls.terms],
+    ['Meta Data Deletion URL', status.urls.dataDeletion],
+    ['YouTube Redirect URI', status.urls.youtubeCallback],
+    ['Meta (FB/IG) Redirect URI', status.urls.metaCallback],
+    ['TikTok Redirect URI', status.urls.tiktokCallback],
+  ];
+  urlList.innerHTML = entries
+    .map(
+      ([label, val]) => `
+      <div class="url-item">
+        <div><strong>${label}:</strong> <code>${val}</code></div>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="copyText('${val}')">Salin</button>
+      </div>`
+    )
+    .join('');
+}
+
+async function loadTikTokCreatorInfo() {
+  const metaEl = document.getElementById('ttCreatorMeta');
+  try {
+    const res = await fetchJson('/api/tiktok/creator-info');
+    const info = res.data || {};
+    metaEl.textContent = `Creator: ${info.creator_nickname || '-'} | Maks durasi: ${info.max_video_post_duration_sec || 600} dtk`;
+    if (Array.isArray(info.privacy_level_options) && info.privacy_level_options.length) {
+      const sel = document.getElementById('tiktokPrivacy');
+      sel.innerHTML = info.privacy_level_options
+        .map((opt) => `<option value="${opt}">${opt}</option>`)
+        .join('');
+    }
+  } catch (err) {
+    metaEl.textContent = `Info creator TikTok: ${err.message}`;
+  }
+}
+
+async function loadStatus() {
+  try {
+    const status = await fetchJson('/api/status');
+    renderStatus(status);
+  } catch (err) {
+    showAlert(err.message, 'err');
+  }
+}
+
+async function loadQueue() {
+  try {
+    const { items } = await fetchJson('/api/queue');
+    const container = document.getElementById('queueList');
+    if (!items.length) {
+      container.innerHTML = '<p class="hint">Tidak ada video dalam antrean jadwal.</p>';
+      return;
+    }
+    container.innerHTML = items
+      .map((item) => {
+        const badgeStatus =
+          item.status === 'uploading'
+            ? '<span class="status-pill warn">Sedang Upload...</span>'
+            : item.status === 'failed'
+            ? `<span class="status-pill" style="color:#fca5a5">Gagal: ${item.error || ''}</span>`
+            : '<span class="status-pill ok">Menunggu Jadwal</span>';
+        const aiTag = item.isAiGenerated ? ' <span class="tag-ai">AI-Generated</span>' : '';
+        return `
+          <div class="history-item">
+            <div class="history-head">
+              <span>${item.title} (${item.originalName})${aiTag}</span>
+              ${badgeStatus}
+            </div>
+            <div class="hint" style="margin:0">
+              Jadwal: <strong>${new Date(item.scheduledAt).toLocaleString('id-ID')}</strong>
+              &nbsp;|&nbsp; Platform: <strong>${(item.targets || []).map((t) => t.toUpperCase()).join(', ')}</strong>
+            </div>
+            ${
+              item.status === 'pending'
+                ? `<div class="queue-actions">
+                    <button type="button" class="btn btn-primary btn-sm" onclick="runQueueNow('${item.id}')">Upload Sekarang</button>
+                    <button type="button" class="btn btn-danger btn-sm" onclick="cancelQueue('${item.id}')">Batalkan</button>
+                  </div>`
+                : ''
+            }
+          </div>`;
+      })
+      .join('');
+  } catch {}
+}
+
+async function loadHistory() {
+  try {
+    const { items } = await fetchJson('/api/history');
+    const container = document.getElementById('historyList');
+    if (!items.length) {
+      container.innerHTML = '<p class="hint">Belum ada riwayat upload.</p>';
+      return;
+    }
+    container.innerHTML = items
+      .map((item) => {
+        const aiTag = item.isAiGenerated ? ' <span class="tag-ai">AI-Generated</span>' : '';
+        const rows = Object.entries(item.results || {})
+          .map(([plat, r]) =>
+            r.success
+              ? `<span style="color:#86efac">✓ ${plat.toUpperCase()}</span>${r.url ? ` (<a href="${r.url}" target="_blank" style="color:#93c5fd">Buka</a>)` : ''}`
+              : `<span style="color:#fca5a5">✗ ${plat.toUpperCase()}: ${r.error}</span>`
+          )
+          .join(' &nbsp;|&nbsp; ');
+        return `
+          <div class="history-item">
+            <div class="history-head">
+              <span>${item.title} (${item.filename})${aiTag}</span>
+              <span style="color:#94a3b8;font-weight:400">${new Date(item.createdAt).toLocaleString('id-ID')}</span>
+            </div>
+            <div>${rows}</div>
+          </div>`;
+      })
+      .join('');
+  } catch {}
+}
+
+window.disconnect = async (platform) => {
+  await fetchJson(`/api/disconnect/${platform}`, { method: 'POST' });
+  showAlert(`Koneksi ${platform.toUpperCase()} berhasil diputus.`, 'ok');
+  loadStatus();
+};
+
+window.copyText = (text) => {
+  navigator.clipboard.writeText(text);
+  showAlert(`Disalin: ${text}`, 'ok');
+};
+
+window.cancelQueue = async (id) => {
+  try {
+    await fetchJson(`/api/queue/${id}`, { method: 'DELETE' });
+    showAlert('Antrean berhasil dibatalkan.', 'ok');
+    loadQueue();
+  } catch (err) {
+    showAlert(err.message, 'err');
+  }
+};
+
+window.runQueueNow = async (id) => {
+  try {
+    showAlert('Menjalankan upload dari antrean...', 'ok');
+    await fetchJson(`/api/queue/${id}/run-now`, { method: 'POST' });
+    showAlert('Upload dari antrean selesai! Lihat hasilnya di Riwayat Upload.', 'ok');
+    loadQueue();
+    loadHistory();
+  } catch (err) {
+    showAlert(err.message, 'err');
+    loadQueue();
+  }
+};
+
+document.getElementById('selectFbPage').addEventListener('change', async (e) => {
+  await fetchJson('/api/meta/select', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ selectedPageId: e.target.value }),
+  });
+  showAlert('Facebook Page tujuan diperbarui.', 'ok');
+});
+
+document.getElementById('selectIgAccount').addEventListener('change', async (e) => {
+  await fetchJson('/api/meta/select', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ selectedIgPageId: e.target.value }),
+  });
+  showAlert('Akun Instagram tujuan diperbarui.', 'ok');
+});
+
+// Toggle input tanggal jadwal
+document.getElementById('scheduleMode').addEventListener('change', (e) => {
+  const wrap = document.getElementById('scheduleStartWrap');
+  if (e.target.value === 'schedule') {
+    wrap.classList.remove('hidden');
+  } else {
+    wrap.classList.add('hidden');
+  }
+});
+
+// Handle pemilihan 1 atau banyak file (Batch Upload)
+let selectedFiles = [];
+function renderBatchFiles() {
+  const wrap = document.getElementById('batchListWrap');
+  const list = document.getElementById('batchItems');
+  const countLabel = document.getElementById('batchCountLabel');
+  const preview = document.getElementById('videoPreview');
+
+  if (selectedFiles.length === 0) {
+    wrap.classList.add('hidden');
+    preview.classList.add('hidden');
+    document.getElementById('dropzoneText').innerHTML =
+      '<strong>Pilih 1 atau Banyak File Video sekaligus (.mp4 / .mov)</strong><span>Mendukung Batch Upload (maks 30 video) · Disarankan rasio 9:16 untuk Shorts, Reels, &amp; TikTok</span>';
+    return;
+  }
+
+  const totalMb = selectedFiles.reduce((acc, f) => acc + f.size, 0) / 1024 / 1024;
+  document.getElementById('dropzoneText').innerHTML = `<strong>${selectedFiles.length} file video dipilih</strong><span>Total ukuran: ${totalMb.toFixed(2)} MB</span>`;
+
+  // Preview video pertama
+  preview.src = URL.createObjectURL(selectedFiles[0]);
+  preview.classList.remove('hidden');
+
+  countLabel.textContent = `${selectedFiles.length} video siap diunggah (edit judul per video jika perlu):`;
+  wrap.classList.remove('hidden');
+
+  list.innerHTML = selectedFiles
+    .map((file, i) => {
+      const autoTitle = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ');
+      return `
+        <div class="batch-row">
+          <div>
+            <small>#${i + 1} · ${file.name} (${(file.size / 1024 / 1024).toFixed(1)} MB)</small>
+            <input type="text" class="batch-title-input" data-index="${i}" value="${autoTitle.replace(/"/g, '&quot;')}" placeholder="Judul video #${i + 1}" maxlength="100" />
+          </div>
+          <span class="status-pill">#${i + 1}</span>
+        </div>`;
+    })
+    .join('');
+}
+
+document.getElementById('videoFiles').addEventListener('change', (e) => {
+  selectedFiles = Array.from(e.target.files || []).slice(0, 30);
+  renderBatchFiles();
+});
+
+document.getElementById('btnClearFiles').addEventListener('click', () => {
+  selectedFiles = [];
+  document.getElementById('videoFiles').value = '';
+  renderBatchFiles();
+});
+
+document.getElementById('uploadForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const checked = Array.from(document.querySelectorAll('input[name="target"]:checked')).map((c) => c.value);
+  if (checked.length === 0) {
+    showAlert('Centang minimal 1 platform tujuan terlebih dahulu.', 'err');
+    return;
+  }
+
+  if (selectedFiles.length === 0) {
+    showAlert('Pilih minimal 1 file video terlebih dahulu.', 'err');
+    return;
+  }
+
+  const scheduleMode = document.getElementById('scheduleMode').value;
+  const scheduleStart = document.getElementById('scheduleStart').value;
+  if (scheduleMode === 'schedule' && !scheduleStart) {
+    showAlert('Pilih tanggal & jam mulai tayang untuk mode Jadwalkan.', 'err');
+    return;
+  }
+
+  const btn = document.getElementById('btnUpload');
+  const resultBox = document.getElementById('uploadResult');
+  btn.disabled = true;
+  btn.textContent =
+    selectedFiles.length > 1 || scheduleMode === 'schedule'
+      ? `Mengirim ${selectedFiles.length} video ke antrean scheduler...`
+      : 'Sedang mengunggah video ke platform terpilih...';
+  resultBox.classList.add('hidden');
+
+  const itemsMeta = Array.from(document.querySelectorAll('.batch-title-input')).map((input) => ({
+    title: input.value.trim(),
+  }));
+
+  const formData = new FormData();
+  selectedFiles.forEach((file) => formData.append('videos', file));
+  formData.append('platforms', JSON.stringify(checked));
+  formData.append('itemsMeta', JSON.stringify(itemsMeta));
+  formData.append('title', document.getElementById('title').value);
+  formData.append('description', document.getElementById('description').value);
+  formData.append('tags', document.getElementById('tags').value);
+  formData.append('isAiGenerated', document.getElementById('isAiGenerated').checked);
+  formData.append('scheduleMode', scheduleMode);
+  formData.append('scheduleStart', scheduleStart);
+  formData.append('intervalMinutes', document.getElementById('intervalMinutes').value);
+  formData.append('youtubePrivacy', document.getElementById('youtubePrivacy').value);
+  formData.append('madeForKids', document.getElementById('madeForKids').checked);
+  formData.append('tiktokPostMode', document.getElementById('tiktokPostMode').value);
+  formData.append('tiktokPrivacy', document.getElementById('tiktokPrivacy').value);
+  formData.append('tiktokDisableComment', !document.getElementById('ttAllowComment').checked);
+  formData.append('tiktokDisableDuet', !document.getElementById('ttAllowDuet').checked);
+  formData.append('tiktokDisableStitch', !document.getElementById('ttAllowStitch').checked);
+  formData.append('tiktokBrandOrganic', document.getElementById('ttBrandOrganic').checked);
+  formData.append('tiktokBrandContent', document.getElementById('ttBrandContent').checked);
+
+  try {
+    const res = await fetch('/api/upload', { method: 'POST', body: formData });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Upload gagal');
+
+    if (data.mode === 'queued') {
+      showAlert(`${data.count} video berhasil dimasukkan ke Antrean Jadwal / Batch!`, 'ok');
+      resultBox.innerHTML = `<div class="result-row"><span><strong>${data.count} video</strong> masuk antrean Auto-Scheduler. Server akan otomatis mengunggah sesuai jadwal.</span></div>`;
+      resultBox.classList.remove('hidden');
+      loadQueue();
+    } else {
+      const rows = Object.entries(data.job.results || {})
+        .map(([plat, r]) => {
+          if (r.success) {
+            return `<div class="result-row"><span><strong>${plat.toUpperCase()}</strong>: Berhasil ${r.note ? `(${r.note})` : ''}</span>${r.url ? `<a href="${r.url}" target="_blank" style="color:#93c5fd">Lihat Video</a>` : ''}</div>`;
+          }
+          return `<div class="result-row"><span style="color:#fca5a5"><strong>${plat.toUpperCase()}</strong>: Gagal — ${r.error}</span></div>`;
+        })
+        .join('');
+      resultBox.innerHTML = rows;
+      resultBox.classList.remove('hidden');
+      loadHistory();
+    }
+  } catch (err) {
+    showAlert(err.message, 'err');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Mulai Upload / Masukkan Antrean';
+  }
+});
+
+document.getElementById('btnRefreshStatus').addEventListener('click', loadStatus);
+document.getElementById('btnRefreshQueue').addEventListener('click', () => {
+  loadQueue();
+  loadHistory();
+});
+
+// ============================================================================
+// MODAL PENGATURAN API KEY
+// ============================================================================
+const settingsModal = document.getElementById('settingsModal');
+
+window.openSettings = async () => {
+  try {
+    const cfg = await fetchJson('/api/settings');
+    document.getElementById('setBaseUrl').value = cfg.BASE_URL || '';
+    document.getElementById('setAppName').value = cfg.APP_NAME || '';
+    document.getElementById('setContactEmail').value = cfg.CONTACT_EMAIL || '';
+    document.getElementById('setYtClientId').value = cfg.YOUTUBE_CLIENT_ID || '';
+    document.getElementById('setYtClientSecret').value = cfg.YOUTUBE_CLIENT_SECRET || '';
+    document.getElementById('setMetaAppId').value = cfg.META_APP_ID || '';
+    document.getElementById('setMetaAppSecret').value = cfg.META_APP_SECRET || '';
+    document.getElementById('setMetaVersion').value = cfg.META_GRAPH_VERSION || 'v21.0';
+    document.getElementById('setTtClientKey').value = cfg.TIKTOK_CLIENT_KEY || '';
+    document.getElementById('setTtClientSecret').value = cfg.TIKTOK_CLIENT_SECRET || '';
+    document.getElementById('setTtSandbox').checked = Boolean(cfg.TIKTOK_SANDBOX_MODE);
+    settingsModal.classList.remove('hidden');
+  } catch (err) {
+    showAlert(err.message, 'err');
+  }
+};
+
+function closeSettings() {
+  settingsModal.classList.add('hidden');
+}
+
+document.getElementById('btnOpenSettings').addEventListener('click', window.openSettings);
+document.getElementById('btnCloseSettings').addEventListener('click', closeSettings);
+document.getElementById('btnCancelSettings').addEventListener('click', closeSettings);
+settingsModal.addEventListener('click', (e) => {
+  if (e.target === settingsModal) closeSettings();
+});
+
+document.getElementById('toggleShowSecrets').addEventListener('change', (e) => {
+  const type = e.target.checked ? 'text' : 'password';
+  ['setYtClientSecret', 'setMetaAppSecret', 'setTtClientSecret'].forEach((id) => {
+    document.getElementById(id).type = type;
+  });
+});
+
+document.getElementById('settingsForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const btn = document.getElementById('btnSaveSettings');
+  btn.disabled = true;
+  btn.textContent = 'Menyimpan...';
+  try {
+    await fetchJson('/api/settings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        BASE_URL: document.getElementById('setBaseUrl').value,
+        APP_NAME: document.getElementById('setAppName').value,
+        CONTACT_EMAIL: document.getElementById('setContactEmail').value,
+        YOUTUBE_CLIENT_ID: document.getElementById('setYtClientId').value,
+        YOUTUBE_CLIENT_SECRET: document.getElementById('setYtClientSecret').value,
+        META_APP_ID: document.getElementById('setMetaAppId').value,
+        META_APP_SECRET: document.getElementById('setMetaAppSecret').value,
+        META_GRAPH_VERSION: document.getElementById('setMetaVersion').value,
+        TIKTOK_CLIENT_KEY: document.getElementById('setTtClientKey').value,
+        TIKTOK_CLIENT_SECRET: document.getElementById('setTtClientSecret').value,
+        TIKTOK_SANDBOX_MODE: document.getElementById('setTtSandbox').checked,
+      }),
+    });
+    closeSettings();
+    showAlert('Pengaturan API Key berhasil disimpan & langsung aktif!', 'ok');
+    loadStatus();
+  } catch (err) {
+    showAlert(err.message, 'err');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Simpan Pengaturan';
+  }
+});
+
+// Cek query params hasil redirect OAuth
+const params = new URLSearchParams(window.location.search);
+if (params.get('connected')) {
+  showAlert(`Akun ${params.get('connected').toUpperCase()} berhasil terhubung!`, 'ok');
+  window.history.replaceState({}, '', '/');
+} else if (params.get('error')) {
+  showAlert(`Error OAuth: ${params.get('error')}`, 'err');
+  window.history.replaceState({}, '', '/');
+}
+
+loadStatus();
+loadQueue();
+loadHistory();
+// Auto-refresh antrean & riwayat setiap 15 detik
+setInterval(() => {
+  loadQueue();
+  loadHistory();
+}, 15000);

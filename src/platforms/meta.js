@@ -1,0 +1,245 @@
+const fs = require('fs');
+const axios = require('axios');
+const FormData = require('form-data');
+const { getPlatformToken, savePlatformToken } = require('../storage');
+
+function getConfig() {
+  const baseUrl = (process.env.BASE_URL || 'http://localhost:3000').replace(/\/$/, '');
+  const graphVersion = process.env.META_GRAPH_VERSION || 'v21.0';
+  return {
+    appId: process.env.META_APP_ID || '',
+    appSecret: process.env.META_APP_SECRET || '',
+    graphVersion,
+    graphBase: `https://graph.facebook.com/${graphVersion}`,
+    graphVideoBase: `https://graph-video.facebook.com/${graphVersion}`,
+    redirectUri: `${baseUrl}/auth/meta/callback`,
+  };
+}
+
+function isConfigured() {
+  const cfg = getConfig();
+  return Boolean(cfg.appId && cfg.appSecret);
+}
+
+function getAuthUrl(state) {
+  const cfg = getConfig();
+  const scopes = [
+    'pages_show_list',
+    'pages_read_engagement',
+    'pages_manage_posts',
+    'instagram_basic',
+    'instagram_content_publish',
+  ].join(',');
+
+  const params = new URLSearchParams({
+    client_id: cfg.appId,
+    redirect_uri: cfg.redirectUri,
+    scope: scopes,
+    response_type: 'code',
+    state,
+  });
+  return `https://www.facebook.com/${cfg.graphVersion}/dialog/oauth?${params.toString()}`;
+}
+
+async function handleCallback(code) {
+  const cfg = getConfig();
+
+  // 1. Tukar code dengan Short-Lived User Access Token
+  const shortRes = await axios.get(`${cfg.graphBase}/oauth/access_token`, {
+    params: {
+      client_id: cfg.appId,
+      client_secret: cfg.appSecret,
+      redirect_uri: cfg.redirectUri,
+      code,
+    },
+  });
+
+  // 2. Tukar dengan Long-Lived User Access Token (~60 hari)
+  const longRes = await axios.get(`${cfg.graphBase}/oauth/access_token`, {
+    params: {
+      grant_type: 'fb_exchange_token',
+      client_id: cfg.appId,
+      client_secret: cfg.appSecret,
+      fb_exchange_token: shortRes.data.access_token,
+    },
+  });
+
+  const userAccessToken = longRes.data.access_token;
+  const expiresAt = Date.now() + (longRes.data.expires_in || 5184000) * 1000;
+
+  // 3. Ambil daftar Facebook Pages + Instagram Business Account yang terhubung
+  const pagesRes = await axios.get(`${cfg.graphBase}/me/accounts`, {
+    params: {
+      access_token: userAccessToken,
+      fields: 'id,name,access_token,instagram_business_account{id,username,name}',
+    },
+  });
+
+  const pages = (pagesRes.data?.data || []).map((p) => ({
+    id: p.id,
+    name: p.name,
+    accessToken: p.access_token, // Page token dari long-lived user token tidak cepat expired
+    instagram: p.instagram_business_account
+      ? {
+          id: p.instagram_business_account.id,
+          username: p.instagram_business_account.username,
+          name: p.instagram_business_account.name,
+        }
+      : null,
+  }));
+
+  const defaultPage = pages[0] || null;
+  const defaultIgPage = pages.find((p) => p.instagram) || null;
+
+  return savePlatformToken('meta', {
+    userAccessToken,
+    expiresAt,
+    pages,
+    selectedPageId: defaultPage ? defaultPage.id : null,
+    selectedIgPageId: defaultIgPage ? defaultIgPage.id : null,
+  });
+}
+
+function getSelectedPage(type = 'facebook') {
+  const saved = getPlatformToken('meta');
+  if (!saved || !saved.pages || saved.pages.length === 0) {
+    throw new Error(
+      'Akun Facebook/Instagram belum terhubung atau tidak ditemukan Facebook Page yang dikelola.'
+    );
+  }
+  const targetId = type === 'instagram' ? saved.selectedIgPageId : saved.selectedPageId;
+  const page =
+    saved.pages.find((p) => p.id === targetId) ||
+    (type === 'instagram' ? saved.pages.find((p) => p.instagram) : saved.pages[0]);
+
+  if (!page) {
+    throw new Error(
+      type === 'instagram'
+        ? 'Tidak ada akun Instagram Business/Creator yang terhubung ke Facebook Page Anda.'
+        : 'Facebook Page tidak ditemukan.'
+    );
+  }
+  return page;
+}
+
+/**
+ * Upload Video ke Facebook Page via Graph Video API resmi.
+ */
+async function uploadFacebookVideo({ filePath, title = '', description = '' }) {
+  const cfg = getConfig();
+  const page = getSelectedPage('facebook');
+
+  const form = new FormData();
+  form.append('access_token', page.accessToken);
+  if (title) form.append('title', title);
+  if (description) form.append('description', description);
+  form.append('source', fs.createReadStream(filePath));
+
+  const res = await axios.post(`${cfg.graphVideoBase}/${page.id}/videos`, form, {
+    headers: form.getHeaders(),
+    maxBodyLength: Infinity,
+    maxContentLength: Infinity,
+  });
+
+  const videoId = res.data?.id;
+  return {
+    platform: 'facebook',
+    success: true,
+    pageName: page.name,
+    videoId,
+    url: videoId ? `https://www.facebook.com/${page.id}/videos/${videoId}` : null,
+  };
+}
+
+/**
+ * Upload Reels ke Instagram Business/Creator Account via Resumable Upload API resmi
+ * (menggunakan rupload.facebook.com sehingga file lokal bisa langsung di-upload tanpa hosting URL publik).
+ */
+async function uploadInstagramReels({ filePath, caption = '', shareToFeed = true }) {
+  const cfg = getConfig();
+  const page = getSelectedPage('instagram');
+  if (!page.instagram?.id) {
+    throw new Error('Akun Instagram Business/Creator belum ditautkan ke Facebook Page Anda.');
+  }
+
+  const igUserId = page.instagram.id;
+  const accessToken = page.accessToken;
+  const fileSize = fs.statSync(filePath).size;
+
+  // Tahap 1: Buat Media Container dengan upload_type=resumable
+  const containerRes = await axios.post(`${cfg.graphBase}/${igUserId}/media`, null, {
+    params: {
+      media_type: 'REELS',
+      upload_type: 'resumable',
+      caption: caption.slice(0, 2200),
+      share_to_feed: shareToFeed ? 'true' : 'false',
+      access_token: accessToken,
+    },
+  });
+
+  const containerId = containerRes.data?.id;
+  const uploadUri = containerRes.data?.uri;
+  if (!containerId || !uploadUri) {
+    throw new Error('Instagram tidak mengembalikan container ID / upload URI.');
+  }
+
+  // Tahap 2: Upload file binary ke rupload.facebook.com
+  const fileBuffer = fs.readFileSync(filePath);
+  await axios.post(uploadUri, fileBuffer, {
+    headers: {
+      Authorization: `OAuth ${accessToken}`,
+      offset: '0',
+      file_size: String(fileSize),
+      'Content-Type': 'application/octet-stream',
+    },
+    maxBodyLength: Infinity,
+    maxContentLength: Infinity,
+  });
+
+  // Tahap 3: Polling status pemrosesan video di server Instagram (maks ~2 menit)
+  let statusCode = 'IN_PROGRESS';
+  for (let i = 0; i < 24; i++) {
+    await new Promise((r) => setTimeout(r, 5000));
+    const statusRes = await axios.get(`${cfg.graphBase}/${containerId}`, {
+      params: {
+        fields: 'status_code,status',
+        access_token: accessToken,
+      },
+    });
+    statusCode = statusRes.data?.status_code;
+    if (statusCode === 'FINISHED') break;
+    if (statusCode === 'ERROR' || statusCode === 'EXPIRED') {
+      throw new Error(`Pemrosesan Instagram gagal: ${statusRes.data?.status || statusCode}`);
+    }
+  }
+
+  if (statusCode !== 'FINISHED') {
+    throw new Error('Timeout menunggu server Instagram memproses video Reels.');
+  }
+
+  // Tahap 4: Publish Reels
+  const publishRes = await axios.post(`${cfg.graphBase}/${igUserId}/media_publish`, null, {
+    params: {
+      creation_id: containerId,
+      access_token: accessToken,
+    },
+  });
+
+  const mediaId = publishRes.data?.id;
+  return {
+    platform: 'instagram',
+    success: true,
+    username: page.instagram.username,
+    mediaId,
+    url: page.instagram.username ? `https://www.instagram.com/${page.instagram.username}/reels/` : null,
+  };
+}
+
+module.exports = {
+  isConfigured,
+  getConfig,
+  getAuthUrl,
+  handleCallback,
+  uploadFacebookVideo,
+  uploadInstagramReels,
+};
