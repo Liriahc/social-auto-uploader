@@ -51,8 +51,18 @@ function stripShortHashtags(text) {
 
 function formatCaptionForPlatform(title, description, platform) {
   if (platform === 'youtube') {
-    return { title: title || '', description: description || '' };
+    let ytTitle = String(title || '').trim();
+    const ytDesc = String(description || '').trim();
+    // Tambahkan #short di akhir judul YouTube jika judul & deskripsi belum mengandung #short/#shorts
+    const hasShortInTitle = /(^|\s)#shorts?\b/i.test(ytTitle);
+    const hasShortInDesc = /(^|\s)#shorts?\b/i.test(ytDesc);
+    if (!hasShortInTitle && !hasShortInDesc && ytTitle.length + 7 <= 100) {
+      ytTitle = ytTitle ? `${ytTitle} #short` : '#short';
+    }
+    return { title: ytTitle, description: ytDesc };
   }
+
+  // Untuk FB, IG, dan TikTok: judul bersih tanpa #short/#shorts dan tanpa tambahan apa-apa
   const cleanTitle = stripShortHashtags(title);
   let cleanDesc = stripShortHashtags(description);
 
@@ -101,11 +111,12 @@ async function executeUploadJob(job) {
   const tasks = targets.map(async (platform) => {
     try {
       if (platform === 'youtube') {
+        const ytText = formatCaptionForPlatform(title, description, 'youtube');
         results.youtube = await youtube.uploadVideo({
           filePath,
           mimeType,
-          title,
-          description,
+          title: ytText.title,
+          description: ytText.description,
           tags,
           categoryId: youtubeCategoryId,
           privacyStatus: youtubePrivacy,
