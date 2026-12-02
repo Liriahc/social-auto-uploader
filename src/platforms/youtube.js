@@ -170,16 +170,53 @@ async function uploadVideo({
     throw new Error('YouTube tidak mengembalikan URL upload resumable.');
   }
 
-  // Tahap 2: Kirim stream file video ke uploadLocation
-  const fileStream = fs.createReadStream(filePath);
-  const uploadRes = await axios.put(uploadLocation, fileStream, {
-    headers: {
-      'Content-Length': fileSize,
-      'Content-Type': mimeType,
-    },
-    maxBodyLength: Infinity,
-    maxContentLength: Infinity,
-  });
+  // Tahap 2: Kirim file secara bertahap (Resumable Chunked Upload 8 MB per chunk)
+  // agar upload file besar (>100 MB) kebal terhadap ECONNRESET & tidak buang kuota init!
+  const CHUNK_SIZE = 8 * 1024 * 1024; // 8 MB (kelipatan 256 KB sesuai syarat YouTube API)
+  const fd = fs.openSync(filePath, 'r');
+  let uploadRes = null;
+
+  try {
+    let offset = 0;
+    while (offset < fileSize) {
+      const end = Math.min(offset + CHUNK_SIZE, fileSize) - 1;
+      const chunkLen = end - offset + 1;
+      const buffer = Buffer.alloc(chunkLen);
+      fs.readSync(fd, buffer, 0, chunkLen, offset);
+
+      let chunkDone = false;
+      let lastErr = null;
+      for (let attempt = 0; attempt < 4; attempt++) {
+        try {
+          const res = await axios.put(uploadLocation, buffer, {
+            headers: {
+              'Content-Length': chunkLen,
+              'Content-Type': mimeType,
+              'Content-Range': `bytes ${offset}-${end}/${fileSize}`,
+            },
+            maxBodyLength: Infinity,
+            maxContentLength: Infinity,
+            timeout: 120000,
+            validateStatus: (status) => status === 200 || status === 201 || status === 308,
+          });
+          if (res.status === 200 || res.status === 201) {
+            uploadRes = res;
+          }
+          chunkDone = true;
+          break;
+        } catch (err) {
+          lastErr = err;
+          if (attempt < 3) {
+            await new Promise((r) => setTimeout(r, 3000 * (attempt + 1)));
+          }
+        }
+      }
+      if (!chunkDone) throw lastErr;
+      offset = end + 1;
+    }
+  } finally {
+    fs.closeSync(fd);
+  }
 
   const videoId = uploadRes.data?.id;
   return {
