@@ -219,18 +219,35 @@ async function uploadFacebookVideo({
         const buf = Buffer.alloc(chunkLen);
         fs.readSync(fd, buf, 0, chunkLen, startOffset);
 
-        const chunkForm = new FormData();
-        chunkForm.append('access_token', page.accessToken);
-        chunkForm.append('upload_phase', 'transfer');
-        chunkForm.append('upload_session_id', uploadSessionId);
-        chunkForm.append('start_offset', String(startOffset));
-        chunkForm.append('video_file_chunk', buf, { filename: 'chunk.mp4', contentType: 'application/octet-stream' });
+        let trRes = null;
+        let lastChunkErr = null;
+        for (let attempt = 0; attempt < 4; attempt++) {
+          try {
+            const chunkForm = new FormData();
+            chunkForm.append('access_token', page.accessToken);
+            chunkForm.append('upload_phase', 'transfer');
+            chunkForm.append('upload_session_id', uploadSessionId);
+            chunkForm.append('start_offset', String(startOffset));
+            chunkForm.append('video_file_chunk', buf, { filename: 'chunk.mp4', contentType: 'application/octet-stream' });
 
-        const trRes = await axios.post(`${cfg.graphVideoBase}/${page.id}/videos`, chunkForm, {
-          headers: chunkForm.getHeaders(),
-          maxBodyLength: Infinity,
-          maxContentLength: Infinity,
-        });
+            trRes = await axios.post(`${cfg.graphVideoBase}/${page.id}/videos`, chunkForm, {
+              headers: chunkForm.getHeaders(),
+              maxBodyLength: Infinity,
+              maxContentLength: Infinity,
+              timeout: 180000,
+            });
+            break;
+          } catch (err) {
+            lastChunkErr = err;
+            const st = err.response?.status;
+            if (attempt < 3 && (!st || st >= 500 || st === 429)) {
+              await new Promise((r) => setTimeout(r, 4000 * (attempt + 1)));
+              continue;
+            }
+            throw err;
+          }
+        }
+        if (!trRes) throw lastChunkErr;
         startOffset = Number(trRes.data?.start_offset || fileSize);
         endOffset = Number(trRes.data?.end_offset || fileSize);
       }
