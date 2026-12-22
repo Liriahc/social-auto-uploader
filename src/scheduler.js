@@ -62,17 +62,37 @@ function formatCaptionForPlatform(title, description, platform) {
     return { title: ytTitle, description: ytDesc };
   }
 
-  // Untuk FB, IG, dan TikTok: judul bersih tanpa #short/#shorts dan tanpa tambahan apa-apa
-  const cleanTitle = stripShortHashtags(title);
+  // Untuk FB, IG, dan TikTok: judul bersih tanpa #short/#shorts/#reels/#reel
+  const cleanTitle = stripShortHashtags(title)
+    .replace(/(^|\s)#reels?\b/gi, '$1')
+    .replace(/[ \t]{2,}/g, ' ')
+    .trim();
   let cleanDesc = stripShortHashtags(description);
 
   if (platform === 'facebook' || platform === 'instagram') {
-    const addTags = [];
-    if (!/(^|\s)#reels\b/i.test(cleanDesc)) addTags.push('#reels');
-    if (!/(^|\s)#reel\b/i.test(cleanDesc)) addTags.push('#reel');
-    if (addTags.length > 0) {
-      cleanDesc = cleanDesc ? `${cleanDesc}\n\n${addTags.join(' ')}` : addTags.join(' ');
+    // Kumpulkan semua hashtag dari deskripsi (tanpa #reels/#reel/#short/#shorts), maks 3 tambahan
+    const foundTags = cleanDesc.match(/#[\p{L}\p{N}_]+/gu) || [];
+    const seen = new Set(['#reels', '#reel', '#short', '#shorts']);
+    const extraTags = [];
+    for (const tag of foundTags) {
+      const low = tag.toLowerCase();
+      if (!seen.has(low)) {
+        seen.add(low);
+        extraTags.push(tag);
+        if (extraTags.length >= 3) break;
+      }
     }
+    // Hapus semua hashtag lama dari badan deskripsi agar tidak duplikat/berlebih
+    const bodyWithoutTags = cleanDesc
+      .replace(/#[\p{L}\p{N}_]+/gu, '')
+      .replace(/[ \t]{2,}/g, ' ')
+      .replace(/[ \t]+\n/g, '\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+
+    // Taruh #reels #reel di AWAL, maksimal 5 hashtag total termasuk #reels & #reel
+    const finalTagLine = ['#reels', '#reel', ...extraTags].join(' ');
+    cleanDesc = bodyWithoutTags ? `${finalTagLine}\n\n${bodyWithoutTags}` : finalTagLine;
   }
 
   return { title: cleanTitle, description: cleanDesc };
