@@ -116,6 +116,8 @@ async function executeUploadJob(job) {
     youtubePublishAt = null,
     nativeScheduleAt = null,
     madeForKids = false,
+    thumbPath = null,
+    facebookPageId = null,
     tiktokPrivacy = 'SELF_ONLY',
     tiktokPostMode = 'direct',
     tiktokDisableComment = false,
@@ -189,6 +191,8 @@ async function executeUploadJob(job) {
             title: fbText.title,
             description: fbText.description,
             scheduledPublishTime: effectiveNativeSchedule,
+            thumbPath,
+            pageId: facebookPageId,
           })
         );
       } else if (platform === 'instagram') {

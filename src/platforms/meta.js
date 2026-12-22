@@ -102,14 +102,14 @@ async function handleCallback(code) {
   });
 }
 
-function getSelectedPage(type = 'facebook') {
+function getSelectedPage(type = 'facebook', overridePageId = null) {
   const saved = getPlatformToken('meta');
   if (!saved || !saved.pages || saved.pages.length === 0) {
     throw new Error(
       'Akun Facebook/Instagram belum terhubung atau tidak ditemukan Facebook Page yang dikelola.'
     );
   }
-  const targetId = type === 'instagram' ? saved.selectedIgPageId : saved.selectedPageId;
+  const targetId = overridePageId || (type === 'instagram' ? saved.selectedIgPageId : saved.selectedPageId);
   const page =
     saved.pages.find((p) => p.id === targetId) ||
     (type === 'instagram' ? saved.pages.find((p) => p.instagram) : saved.pages[0]);
@@ -125,15 +125,41 @@ function getSelectedPage(type = 'facebook') {
 }
 
 /**
+ * Upload custom thumbnail ke video Facebook Page yang sudah terunggah.
+ */
+async function setFacebookVideoThumbnail(page, videoId, thumbPath) {
+  if (!videoId || !thumbPath || !fs.existsSync(thumbPath)) return null;
+  const cfg = getConfig();
+  const form = new FormData();
+  form.append('access_token', page.accessToken);
+  form.append('is_preferred', 'true');
+  form.append('source', fs.createReadStream(thumbPath));
+  const res = await axios.post(`${cfg.graphBase}/${videoId}/thumbnails`, form, {
+    headers: form.getHeaders(),
+    maxBodyLength: Infinity,
+    maxContentLength: Infinity,
+  });
+  return res.data;
+}
+
+/**
  * Upload Video ke Facebook Page via Graph Video API resmi.
  * - File <= 90 MB: single-shot multipart upload.
  * - File > 90 MB : otomatis pakai Resumable Chunked Upload (start -> transfer -> finish)
  *   agar tidak pernah kena HTTP 413 Payload Too Large (mendukung hingga 10 GB).
- * Mendukung Native Schedule (`scheduledPublishTime` minimal 10 menit s/d 30 hari ke depan).
+ * Mendukung Native Schedule (`scheduledPublishTime` minimal 10 menit s/d 30 hari ke depan)
+ * dan custom thumbnail (`thumbPath`).
  */
-async function uploadFacebookVideo({ filePath, title = '', description = '', scheduledPublishTime = null }) {
+async function uploadFacebookVideo({
+  filePath,
+  title = '',
+  description = '',
+  scheduledPublishTime = null,
+  thumbPath = null,
+  pageId = null,
+}) {
   const cfg = getConfig();
-  const page = getSelectedPage('facebook');
+  const page = getSelectedPage('facebook', pageId);
   const fileSize = fs.statSync(filePath).size;
 
   let isScheduled = false;
@@ -227,11 +253,22 @@ async function uploadFacebookVideo({ filePath, title = '', description = '', sch
     await axios.post(`${cfg.graphVideoBase}/${page.id}/videos`, null, { params: finishParams });
   }
 
+  let thumbnailApplied = false;
+  if (videoId && thumbPath && fs.existsSync(thumbPath)) {
+    try {
+      await setFacebookVideoThumbnail(page, videoId, thumbPath);
+      thumbnailApplied = true;
+    } catch (err) {
+      console.warn('[Facebook] Gagal memasang thumbnail:', err.response?.data?.error?.message || err.message);
+    }
+  }
+
   return {
     platform: 'facebook',
     success: true,
     pageName: page.name,
     videoId,
+    thumbnailApplied,
     scheduled: isScheduled,
     scheduledAt: isScheduled ? new Date(scheduledPublishTime).toISOString() : null,
     url: videoId ? `https://www.facebook.com/${page.id}/videos/${videoId}` : null,
